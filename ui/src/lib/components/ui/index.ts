@@ -5,6 +5,7 @@ export { default as Card } from './Card.svelte';
 export { default as Checkbox } from './Checkbox.svelte';
 export { default as Combobox } from './Combobox.svelte';
 export { default as ConfirmDialog } from './ConfirmDialog.svelte';
+export { default as CommandField } from './CommandField.svelte';
 export { default as CopyField } from './CopyField.svelte';
 export { default as DangerZone } from './DangerZone.svelte';
 export { default as DataTable } from './DataTable.svelte';

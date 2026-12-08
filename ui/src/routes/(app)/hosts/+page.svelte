@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import HostActions from '#lib/components/HostActions.svelte';
+	import InstallCommand from '#lib/components/InstallCommand.svelte';
 	import { eventReader } from '#lib/events.ts';
 	import { isStreamConnected, onEvent } from '#lib/stores/events.svelte.ts';
 	import { ApiError, fieldError, service } from '#lib/api/index.ts';
@@ -18,7 +19,6 @@
 		Alert,
 		Button,
 		ConfirmDialog,
-		CopyField,
 		Dialog,
 		FilterBar,
 		ListView,
@@ -52,14 +52,6 @@
 	let cancelling = $state(false);
 
 	const canWrite = $derived(getSession()?.role === 'admin');
-	// The registration command carries this installation URL (ADR-0032).
-	let origin = $state('');
-	onMount(() => {
-		origin = window.location.origin;
-	});
-	const installCommand = $derived(
-		t('hosts.installPlaceholder', { url: origin, token: createdToken?.token ?? '<token>' })
-	);
 
 	// The names of the hosts that a token names. The page rows fill it; a host on another page is
 	// read once by its identifier, so the screen never reads the whole host list.
@@ -640,7 +632,7 @@
 		title={registeredHost
 			? t('hosts.registeredTitle')
 			: createdToken
-				? t('hosts.tokenTitle')
+				? t('hosts.installTitle')
 				: t('hosts.addTitle')}
 		description={createdToken ? undefined : t('hosts.addDescription')}
 		onsubmit={createdToken ? closeAdd : createToken}
@@ -652,11 +644,10 @@
 				title={t('hosts.registered', { name: registeredHost.hostname })}
 			/>
 		{:else if createdToken}
-			<Alert tone="attention" icon="key" title={t('tokens.valueOnceBody')}>
+			<Alert tone="attention" icon="key" title={t('hosts.commandOnce')}>
 				{t('hosts.tokenNote')}
 			</Alert>
-			<CopyField value={createdToken.token} label={t('hosts.tokenValue')} secret />
-			<CopyField value={installCommand} label={t('hosts.installCommand')} />
+			<InstallCommand token={createdToken.token} />
 		{:else}
 			{#if createError}
 				<Alert tone="danger" title={createError} />

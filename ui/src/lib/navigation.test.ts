@@ -136,6 +136,7 @@ describe('navigation', () => {
 		expect(groups.map((group) => group.labelKey)).toEqual([
 			'settings.group.access',
 			'settings.group.notifications',
+			'settings.group.hosts',
 			'settings.group.scripts'
 		]);
 		expect(groups[0].items.map((item) => item.href)).toEqual([
@@ -148,6 +149,9 @@ describe('navigation', () => {
 			'/(app)/settings/notifications/rules'
 		]);
 		expect(groups[2].items.map((item) => item.href)).toEqual([
+			'/(app)/settings/hosts/installation'
+		]);
+		expect(groups[3].items.map((item) => item.href)).toEqual([
 			'/(app)/settings/scripts/templates',
 			'/(app)/settings/scripts/jobs'
 		]);

@@ -16,7 +16,8 @@ export type SettingsHref =
 	| '/(app)/settings/notifications/channels'
 	| '/(app)/settings/notifications/rules'
 	| '/(app)/settings/scripts/templates'
-	| '/(app)/settings/scripts/jobs';
+	| '/(app)/settings/scripts/jobs'
+	| '/(app)/settings/hosts/installation';
 
 export type NavHref =
 	| '/(app)'
@@ -176,6 +177,17 @@ export const settingsNavigation: SettingsGroup[] = [
 				href: '/(app)/settings/notifications/rules',
 				labelKey: 'nav.alertRules',
 				icon: 'bell',
+				roles: ADMIN_ROLES
+			}
+		]
+	},
+	{
+		labelKey: 'settings.group.hosts',
+		items: [
+			{
+				href: '/(app)/settings/hosts/installation',
+				labelKey: 'nav.agentInstallation',
+				icon: 'download',
 				roles: ADMIN_ROLES
 			}
 		]

@@ -99,6 +99,7 @@ export const endpoints = {
 	},
 	dashboard: '/dashboard',
 	events: '/events',
+	hostInstallation: '/host-installation',
 	alerts: {
 		list: '/alerts',
 		rules: '/alert-rules'

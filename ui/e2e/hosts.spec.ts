@@ -9,9 +9,7 @@ async function signIn(page: Page): Promise<void> {
 	await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();
 }
 
-test('ac_in_04 the hosts screen creates an enrollment token and shows it once', async ({
-	page
-}) => {
+test('ac_in_04 the hosts screen shows the install commands one time', async ({ page }) => {
 	await signIn(page);
 	await page.getByRole('link', { name: 'Hosts' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Hosts' })).toBeVisible();
@@ -20,17 +18,26 @@ test('ac_in_04 the hosts screen creates an enrollment token and shows it once', 
 
 	await page.getByRole('button', { name: 'Add host' }).click();
 	await page.locator('#host-labels').fill('web');
-	await page.getByRole('button', { name: 'Create token' }).click();
+	await page.getByRole('button', { name: 'Show the command' }).click();
 
 	const origin = await page.evaluate(() => window.location.origin);
 	const value = 're_EXAMPLEONLYVALUE00000000000000000000000000';
-	const fields = page.locator('.copy-field input');
-	await expect(fields.first()).toHaveValue(value);
+	const dialog = page.getByRole('dialog', { name: 'Install the agent on the host' });
+	const command = dialog.locator('.command__text:visible');
 	// The command carries this installation URL, not a placeholder (ADR-0032).
-	await expect(fields.nth(1)).toHaveValue(
-		`restichub-agent register --url ${origin} --token ${value}`
+	const options = `--url ${origin} --token ${value} --restic-source github`;
+	await expect(command).toHaveText(
+		`curl -fsSL ${origin}/download/agent-install.sh | sudo sh -s -- ${options}`
 	);
-	await expect(page.getByText('The token works once and expires in one hour.')).toBeVisible();
+	await dialog.getByRole('tab', { name: 'Windows' }).click();
+	await expect(command).toContainText(
+		`(iwr -UseBasicParsing ${origin}/download/agent-install.ps1).Content)) ${options}`
+	);
+	await expect(dialog.getByText('This command appears one time only')).toBeVisible();
+
+	await dialog.getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByText('Pending registrations')).toBeVisible();
+	await expect(page.getByText(value)).toHaveCount(0);
 });
 
 test('a created registration appears pending and a cancel removes it', async ({ page }) => {
@@ -40,8 +47,8 @@ test('a created registration appears pending and a cancel removes it', async ({ 
 
 	await page.getByRole('button', { name: 'Add host' }).click();
 	await page.locator('#host-labels').fill('web');
-	await page.getByRole('button', { name: 'Create token' }).click();
-	await page.locator('.copy-field').first().waitFor();
+	await page.getByRole('button', { name: 'Show the command' }).click();
+	await page.locator('.command:visible').waitFor();
 	await page.getByRole('button', { name: 'Done' }).click();
 
 	await expect(page.getByText('Pending registrations')).toBeVisible();

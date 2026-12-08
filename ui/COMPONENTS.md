@@ -231,6 +231,10 @@ A form does not disable its primary action for a value that is not correct (UI p
 
 `TextField` takes an `action`: `{ icon, label, onclick }`. The field shows an icon button at its end, for example "Reset to the default path". The label is the tooltip and the accessible name of the button. Do not put a separate button next to the field for this. Give the action only when it can change the value, for example when the value is not the default. A locked field does not show the action.
 
+## CommandField
+
+`CommandField` (`$lib/components/ui`) shows a command that a person runs on a host. The full command wraps in a frame, and the button "Copy" is below it. Use it for a command that does not fit on one line. For a short value, use `CopyField`.
+
 ## Disclosure
 
 `Disclosure` (`$lib/components/ui`) hides a secondary or rare field. It is a toggle line without a frame: a Lucide `chevron-right` icon that turns down when open, then the `label` in the link tone. `hint` adds a short muted state after the label. The toggle is a button with `aria-expanded` and `aria-controls`, so Enter and Space work. The content shows below the toggle at the same level as the other fields, with no frame, background or inset. `open` is bindable: set it when the value is not empty, so the person does not miss it. Do not use a native `<details>` for this (UI principles 4.4).

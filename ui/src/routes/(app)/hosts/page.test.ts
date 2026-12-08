@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 	reenrollAgent: vi.fn(),
 	replaceAgent: vi.fn(),
 	searchAgents: vi.fn(),
+	getHostInstallation: vi.fn(),
 	pushToast: vi.fn()
 }));
 
@@ -82,7 +83,8 @@ vi.mock('#lib/api/index.ts', async (importOriginal) => {
 			renameAgent: mocks.renameAgent,
 			reenrollAgent: mocks.reenrollAgent,
 			replaceAgent: mocks.replaceAgent,
-			searchAgents: mocks.searchAgents
+			searchAgents: mocks.searchAgents,
+			getHostInstallation: mocks.getHostInstallation
 		}
 	};
 });
@@ -146,6 +148,7 @@ describe('the Hosts screen', () => {
 		mocks.hostRows.mockResolvedValue([]);
 		mocks.getAgent.mockRejectedValue(new Error('not found'));
 		mocks.listEnrollmentTokens.mockResolvedValue([]);
+		mocks.getHostInstallation.mockResolvedValue({ restic_source: 'github' });
 		// The server filters the page; each read takes the next rows that the test gives.
 		mocks.searchAgents.mockImplementation(async () => {
 			const items = await mocks.hostRows();
@@ -529,7 +532,7 @@ describe('the Hosts screen', () => {
 		await waitFor(() => expect(mocks.replaceAgent).toHaveBeenCalledWith('a_02', 'a_01'));
 	});
 
-	it('issues a re-registration token and shows the command (FR-ID-01)', async () => {
+	it('ac_in_04 issues a re-registration token and shows the command (FR-ID-01)', async () => {
 		const user = userEvent.setup();
 		mocks.hostRows.mockResolvedValue([agent()]);
 		mocks.reenrollAgent.mockResolvedValue({
@@ -550,10 +553,10 @@ describe('the Hosts screen', () => {
 		await user.click(within(confirm).getByRole('button', { name: 'Create token' }));
 
 		await waitFor(() => expect(mocks.reenrollAgent).toHaveBeenCalledWith('a_01'));
-		const dialog = await screen.findByRole('dialog', { name: 'Copy the re-registration token' });
-		expect(
-			within(dialog).getByDisplayValue(/--force .*--token re_SECRETVALUE/)
-		).toBeInTheDocument();
+		const dialog = await screen.findByRole('dialog', { name: 'Register the host again' });
+		expect(await within(dialog).findByRole('code')).toHaveTextContent(
+			/agent-install\.ps1.* --token re_SECRETVALUE --force /
+		);
 	});
 
 	it('refreshes the list after a conflict on cancel (FR-ID-01)', async () => {
@@ -604,9 +607,9 @@ describe('the Hosts screen', () => {
 		await user.clear(field);
 		await user.click(within(dialog).getByRole('button', { name: 'Remove test' }));
 		await user.type(field, 'test ');
-		await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Show the command' }));
 
-		await within(dialog).findByDisplayValue('re_SECRETVALUE');
+		await within(dialog).findByRole('code');
 		expect(mocks.createEnrollmentToken).toHaveBeenCalledWith({ labels: ['timeweb', 'test'] });
 	});
 
@@ -625,9 +628,9 @@ describe('the Hosts screen', () => {
 
 		await user.click(await screen.findByRole('button', { name: 'Add host' }));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Show the command' }));
 
-		await within(dialog).findByDisplayValue('re_SECRETVALUE');
+		await within(dialog).findByRole('code');
 		expect(mocks.createEnrollmentToken).toHaveBeenCalledWith({ labels: undefined });
 	});
 
@@ -659,13 +662,13 @@ describe('the Hosts screen', () => {
 
 			await user.click(await screen.findByRole('button', { name: 'Add host' }));
 			const dialog = await screen.findByRole('dialog');
-			await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
-			await within(dialog).findByDisplayValue('re_SECRETVALUE');
+			await user.click(within(dialog).getByRole('button', { name: 'Show the command' }));
+			await within(dialog).findByRole('code');
 
 			await vi.advanceTimersByTimeAsync(10_000);
 			await within(dialog).findByText('Host registered: brand-new');
 			expect(within(dialog).getByRole('heading', { name: 'Host registered' })).toBeInTheDocument();
-			expect(within(dialog).queryByText('Copy the enrollment token')).not.toBeInTheDocument();
+			expect(within(dialog).queryByRole('code')).not.toBeInTheDocument();
 			expect(mocks.getEnrollmentToken).toHaveBeenCalledTimes(1);
 			expect(mocks.getEnrollmentToken).toHaveBeenCalledWith('e_1');
 		} finally {
