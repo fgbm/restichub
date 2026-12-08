@@ -147,13 +147,14 @@ agent_json() {
 	curl -fsS -b "$jar" "$web/api/v1/agents"
 }
 
-# Connected means a heartbeat updated last_seen_at after $1 (epoch seconds).
+# Connected means a heartbeat updated last_seen_at after $1 (epoch seconds). A heartbeat in the
+# second $1 does not count: it can come from the agent that the caller stopped in that second.
 connected() {
 	local since="${1:-0}" timeout="${2:-60}" body seen
 	for _ in $(seq 1 "$timeout"); do
 		body="$(agent_json || true)"
 		seen="$(printf '%s' "$body" | jq -r '.items[0].last_seen_at // empty' 2>/dev/null || true)"
-		if [ -n "$seen" ] && [ "$(date -u -d "$seen" +%s 2>/dev/null || echo 0)" -ge "$since" ]; then
+		if [ -n "$seen" ] && [ "$(date -u -d "$seen" +%s 2>/dev/null || echo 0)" -gt "$since" ]; then
 			echo "agent connected: $(printf '%s' "$body" | jq -c '.items[0] | {hostname, status, last_seen_at, agent_version}')"
 			return 0
 		fi
