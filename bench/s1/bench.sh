@@ -12,7 +12,7 @@
 #   bench.sh stop       stop the containers and keep the state
 #   bench.sh reset      remove the containers, the volumes and the state directory
 #
-# Settings (environment): AGENTS_A, AGENTS_B (restic 0.18.1 and 0.19.1 hosts, default 10 each),
+# Settings (environment): AGENTS_A, AGENTS_B (restic 0.18.1 and 0.20.0 hosts, default 10 each),
 # PLAN_PERIOD_MIN (backup period in minutes, default 15), RETENTION_CRON, CHECK_CRON,
 # NO_PLANS=1 (no repository, no plan: the idle host of AC-AG-02), COMPOSE_PROJECT_NAME,
 # CP_WEB_PORT, CP_AGENT_PORT.
@@ -51,7 +51,7 @@ fetch_restic() {
 
 build() {
 	fetch_restic "${RESTIC_A:-0.18.1}"
-	fetch_restic "${RESTIC_B:-0.19.1}"
+	fetch_restic "${RESTIC_B:-0.20.0}"
 	export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 	DOCKER_BUILDKIT=1 dc build "$@"
 }

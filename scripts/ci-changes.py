@@ -68,6 +68,7 @@ def classify(files, agent):
         "proto/",
         ".cargo/",
         "packaging/fetch-restic.sh",
+        "packaging/restic.env",
         "docs/src/diagrams/job-lifecycle.",
     )
     backends = (
