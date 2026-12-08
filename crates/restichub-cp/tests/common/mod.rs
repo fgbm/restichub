@@ -217,6 +217,7 @@ pub fn write_body(
             Some(json!({"name": format!("matrix-job-{index}"), "scripts": []}))
         }
         ("PUT", "/api/v1/alert-rules") => Some(json!({"items": []})),
+        ("PUT", "/api/v1/host-installation") => Some(json!({"restic_source": "github"})),
         ("PUT", _) => Some(json!({"value": "matrix-value"})),
         // A key that is never current: the matrix checks the right and compromises nothing.
         ("POST", "/api/v1/platform/signing-keys/compromise") => Some(json!({

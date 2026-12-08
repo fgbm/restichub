@@ -71,6 +71,8 @@ pub enum Operation {
     AlertsWrite,
     ChannelsRead,
     ChannelsWrite,
+    HostInstallationRead,
+    HostInstallationWrite,
     ScriptsRead,
     ScriptsWrite,
     DashboardRead,
@@ -119,6 +121,8 @@ impl Operation {
                 | Self::AlertsWrite
                 | Self::ChannelsRead
                 | Self::ChannelsWrite
+                | Self::HostInstallationRead
+                | Self::HostInstallationWrite
                 | Self::ScriptsRead
                 | Self::ScriptsWrite
                 | Self::DashboardRead
@@ -144,7 +148,7 @@ impl Operation {
 
     /// Every operation. A new variant stops the build in `the_platform_tenant_allow_list` and in
     /// [`crate::context::Operation::classify`].
-    pub const ALL: [Operation; 42] = [
+    pub const ALL: [Operation; 44] = [
         Operation::AuditRead,
         Operation::PlatformAuditRead,
         Operation::PlatformTenantsRead,
@@ -183,6 +187,8 @@ impl Operation {
         Operation::AlertsWrite,
         Operation::ChannelsRead,
         Operation::ChannelsWrite,
+        Operation::HostInstallationRead,
+        Operation::HostInstallationWrite,
         Operation::ScriptsRead,
         Operation::ScriptsWrite,
         Operation::DashboardRead,
@@ -231,6 +237,8 @@ impl Operation {
             | Operation::AlertsWrite
             | Operation::ChannelsRead
             | Operation::ChannelsWrite
+            | Operation::HostInstallationRead
+            | Operation::HostInstallationWrite
             | Operation::ScriptsRead
             | Operation::ScriptsWrite
             | Operation::DashboardRead
@@ -299,6 +307,9 @@ pub fn minimum_role(operation: Operation) -> Role {
         Operation::AlertsWrite => Role::Admin,
         Operation::ChannelsRead => Role::Admin,
         Operation::ChannelsWrite => Role::Admin,
+        // The Admin adds the hosts, so only the Admin sees the install commands (FR-IN-11).
+        Operation::HostInstallationRead => Role::Admin,
+        Operation::HostInstallationWrite => Role::Admin,
         // A script body often holds a credential that an operator typed into it. An Operator
         // reads the bodies because it edits the profiles that carry them (FR-HK-12).
         Operation::ScriptsRead => Role::Operator,

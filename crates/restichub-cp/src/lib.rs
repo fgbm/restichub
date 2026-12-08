@@ -31,6 +31,8 @@ pub mod environment;
 pub mod error;
 pub mod events;
 pub mod harden;
+pub mod host_files;
+pub mod host_installation;
 pub mod instance;
 pub mod job_api;
 pub mod job_data;

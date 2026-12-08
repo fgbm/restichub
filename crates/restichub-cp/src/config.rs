@@ -93,6 +93,8 @@ pub const QUEUE_LOCK_RETRY_LIMIT_ENV: &str = "RESTICHUB_QUEUE_LOCK_RETRY_LIMIT";
 pub const QUEUE_LOCK_RETRY_BASE_SECS_ENV: &str = "RESTICHUB_QUEUE_LOCK_RETRY_BASE_SECS";
 /// The days for which the control plane keeps the text of a job log (FR-LG-02).
 pub const LOG_RETENTION_DAYS_ENV: &str = "RESTICHUB_LOG_RETENTION_DAYS";
+/// The directory of the files that a host downloads (ADR-0057). The control plane image sets it.
+pub const DOWNLOAD_DIR_ENV: &str = "RESTICHUB_DOWNLOAD_DIR";
 /// The audit records per minute that the refusals of one agent for one reason can write.
 pub const AUDIT_REFUSAL_LIMIT_ENV: &str = "RESTICHUB_AUDIT_REFUSAL_LIMIT";
 /// The tenancy mode: `single` or `multi` (ADR-0024).
@@ -318,6 +320,8 @@ pub struct Config {
     /// The audit records per minute that the refusals of one agent for one reason can write. At
     /// least one.
     pub audit_refusal_limit: u32,
+    /// The directory of the files that a host downloads (ADR-0057). Without it there are no files.
+    pub download_dir: Option<PathBuf>,
     /// The public origin, the SMTP server and the webhook policy (ADR-0036).
     pub alerts: Arc<AlertsSettings>,
 }
@@ -468,6 +472,11 @@ impl Config {
             .unwrap_or(crate::audit_limit::DEFAULT_LIMIT)
             .max(1);
 
+        let download_dir = env
+            .get(DOWNLOAD_DIR_ENV)
+            .map(PathBuf::from)
+            .or(file.download_dir);
+
         let alerts = Arc::new(AlertsSettings::load(
             env,
             file.public_origin,
@@ -543,6 +552,7 @@ impl Config {
             queue,
             log_retention_days,
             audit_refusal_limit,
+            download_dir,
             alerts,
         })
     }
@@ -637,6 +647,7 @@ struct FileConfig {
     queue: Option<QueueSection>,
     log_retention_days: Option<u32>,
     audit_refusal_limit: Option<u32>,
+    download_dir: Option<PathBuf>,
     public_origin: Option<String>,
     smtp: Option<SmtpSection>,
     webhook: Option<WebhookSection>,

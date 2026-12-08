@@ -239,6 +239,7 @@ pub struct AppState {
         Arc<crate::progress_throttle::ProgressThrottle<crate::job_data::ProgressUpdate>>,
     agent_view: Arc<crate::queue::AgentView>,
     supervisor: crate::supervisor::Supervisor,
+    host_files: Arc<crate::host_files::HostFiles>,
 }
 
 impl AppState {
@@ -274,6 +275,7 @@ impl AppState {
             progress_throttle: Arc::default(),
             agent_view: Arc::default(),
             supervisor: crate::supervisor::Supervisor::default(),
+            host_files: Arc::default(),
         }
     }
 
@@ -303,6 +305,7 @@ impl AppState {
             progress_throttle: Arc::default(),
             agent_view: Arc::default(),
             supervisor: crate::supervisor::Supervisor::default(),
+            host_files: Arc::default(),
         }
     }
 
@@ -366,6 +369,16 @@ impl AppState {
 
     pub fn supervisor(&self) -> &crate::supervisor::Supervisor {
         &self.supervisor
+    }
+
+    /// The server passes the files that a host downloads here (ADR-0057).
+    pub fn with_host_files(mut self, files: crate::host_files::HostFiles) -> Self {
+        self.host_files = Arc::new(files);
+        self
+    }
+
+    pub fn host_files(&self) -> &Arc<crate::host_files::HostFiles> {
+        &self.host_files
     }
 
     /// The server passes the settings of the job queue here (FR-SC-08).
@@ -728,12 +741,13 @@ impl Modify for SecurityAddon {
 
 /// The fallback handler for a path with no route.
 ///
-/// An unknown `/api/...` path keeps the RFC 9457 problem. The comparison ignores the letter case
-/// and the repeated slashes, so `/API/v1/x` and `//api/v1/x` cannot reach the UI. A method other
-/// than GET and HEAD never serves the UI either. Every other path serves the embedded web UI, so
-/// the single-page application router handles the route. The UI never shadows a registered route.
+/// An unknown `/api/...` or `/download/...` path keeps the RFC 9457 problem. The comparison ignores
+/// the letter case and the repeated slashes, so `/API/v1/x` and `//api/v1/x` cannot reach the UI. A
+/// method other than GET and HEAD never serves the UI either. Every other path serves the embedded
+/// web UI, so the single-page application router handles the route. The UI never shadows a
+/// registered route.
 async fn not_found(method: Method, uri: Uri) -> Response {
-    if is_api_path(uri.path()) {
+    if is_reserved_path(uri.path()) {
         return ApiError::not_found().into_response();
     }
     if method != Method::GET && method != Method::HEAD {
@@ -743,7 +757,7 @@ async fn not_found(method: Method, uri: Uri) -> Response {
 }
 
 /// The function collapses the repeated slashes and ignores the letter case.
-fn is_api_path(path: &str) -> bool {
+fn is_reserved_path(path: &str) -> bool {
     let mut collapsed = String::with_capacity(path.len());
     let mut previous_slash = false;
     for character in path.chars() {
@@ -758,7 +772,11 @@ fn is_api_path(path: &str) -> bool {
         collapsed.push(character);
     }
     let lower = collapsed.to_ascii_lowercase();
-    lower == "/api" || lower.starts_with("/api/")
+    ["/api", "/download"].into_iter().any(|namespace| {
+        lower
+            .strip_prefix(namespace)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
 }
 
 async fn method_not_allowed() -> ApiError {
@@ -854,25 +872,29 @@ mod tests {
     }
 
     #[test]
-    fn the_api_namespace_is_recognized() {
-        assert!(is_api_path("/api"));
-        assert!(is_api_path("/api/"));
-        assert!(is_api_path("/api/v1/users"));
+    fn the_api_and_the_download_namespaces_are_recognized() {
+        assert!(is_reserved_path("/api"));
+        assert!(is_reserved_path("/api/"));
+        assert!(is_reserved_path("/api/v1/users"));
         // Repeated slashes are collapsed.
-        assert!(is_api_path("//api/v1/x"));
-        assert!(is_api_path("/api//v1/x"));
-        assert!(is_api_path("///api"));
+        assert!(is_reserved_path("//api/v1/x"));
+        assert!(is_reserved_path("/api//v1/x"));
+        assert!(is_reserved_path("///api"));
         // Letter case is ignored.
-        assert!(is_api_path("/API/v1/x"));
-        assert!(is_api_path("/Api"));
+        assert!(is_reserved_path("/API/v1/x"));
+        assert!(is_reserved_path("/Api"));
+        assert!(is_reserved_path("/download"));
+        assert!(is_reserved_path("/download/"));
+        assert!(is_reserved_path("/Download//restic/x"));
     }
 
     #[test]
-    fn a_ui_path_is_not_the_api_namespace() {
-        assert!(!is_api_path("/"));
-        assert!(!is_api_path("/users"));
-        assert!(!is_api_path("/api-docs"));
-        assert!(!is_api_path("/apix"));
-        assert!(!is_api_path("/platform/tenants"));
+    fn a_ui_path_is_not_reserved() {
+        assert!(!is_reserved_path("/"));
+        assert!(!is_reserved_path("/users"));
+        assert!(!is_reserved_path("/api-docs"));
+        assert!(!is_reserved_path("/apix"));
+        assert!(!is_reserved_path("/downloads"));
+        assert!(!is_reserved_path("/platform/tenants"));
     }
 }

@@ -99,6 +99,8 @@ const FIXTURES: &[(&str, Fixture)] = &[
     ("/api/v1/instance", Fixture::Exempt),
     ("/api/v1/about", Fixture::Exempt),
     ("/agent/v1/enroll", Fixture::Exempt),
+    ("/download/{file}", Fixture::Exempt),
+    ("/download/restic/{file}", Fixture::Exempt),
     ("/api/v1/audit", Fixture::Collection),
     ("/api/v1/platform/audit", Fixture::Platform),
     (
@@ -218,6 +220,7 @@ const FIXTURES: &[(&str, Fixture)] = &[
     ("/api/v1/dashboard", Fixture::Collection),
     ("/api/v1/alerts", Fixture::Collection),
     ("/api/v1/alert-rules", Fixture::Collection),
+    ("/api/v1/host-installation", Fixture::Collection),
     ("/api/v1/notification-channels", Fixture::Collection),
     (
         "/api/v1/notification-channels/{id}",

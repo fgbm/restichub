@@ -150,6 +150,7 @@ pub enum AuditAction {
     ChannelUpdate,
     ChannelDelete,
     AlertRuleUpdate,
+    HostInstallationUpdate,
     AlertSent,
     ScriptTemplateCreate,
     ScriptTemplateUpdate,
@@ -230,6 +231,7 @@ impl AuditAction {
             Self::ChannelUpdate => "channel_update",
             Self::ChannelDelete => "channel_delete",
             Self::AlertRuleUpdate => "alert_rule_update",
+            Self::HostInstallationUpdate => "host_installation_update",
             Self::AlertSent => "alert_sent",
             Self::ScriptTemplateCreate => "script_template_create",
             Self::ScriptTemplateUpdate => "script_template_update",
@@ -304,6 +306,7 @@ impl AuditAction {
             "channel_update" => Self::ChannelUpdate,
             "channel_delete" => Self::ChannelDelete,
             "alert_rule_update" => Self::AlertRuleUpdate,
+            "host_installation_update" => Self::HostInstallationUpdate,
             "alert_sent" => Self::AlertSent,
             "script_template_create" => Self::ScriptTemplateCreate,
             "script_template_update" => Self::ScriptTemplateUpdate,
@@ -394,6 +397,7 @@ impl AuditAction {
             Self::JobRejected,
             Self::AgentMessageRefused,
             Self::AgentParametersUpdate,
+            Self::HostInstallationUpdate,
         ]
     }
 }
