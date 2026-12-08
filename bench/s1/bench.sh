@@ -106,7 +106,9 @@ write_tokens() {
 	done
 }
 
-connected_agents() { api GET '/api/v1/agents?limit=200' | jq '[.items[] | select(.status == "online" or .status == "connected" or .status == "active")] | length'; }
+connected_agents() { api GET '/api/v1/agents?limit=200' | jq '[.items[] | select(.online)] | length'; }
+agents_ready() { [ "$(connected_agents)" -ge "$1" ]; }
+job_succeeded() { [ "$(api GET "/api/v1/jobs/$1" | jq -r .status)" = succeeded ]; }
 
 setup() {
 	local count="${AGENTS_A:-10}"
@@ -119,7 +121,7 @@ setup() {
 		write_tokens "$count"
 	fi
 	log "waiting for $count agents"
-	wait_for 600 "$count agents" bash -c "$(declare -f api); $(declare -f connected_agents); web='$web'; jar='$jar'; csrf=(-H 'x-restichub-csrf: 1'); [ \"\$(connected_agents)\" -ge $count ]"
+	wait_for 600 "$count agents" agents_ready "$count"
 
 	if [ "${NO_PLANS:-0}" = 1 ]; then
 		log "no plans: the agents stay connected and idle"
@@ -135,7 +137,7 @@ setup() {
 			'{name:"bench",backend:{kind:"rest",endpoint:"http://rest-server:8000/bench"},password:$p,maintenance_agent_id:$a}')" | jq -r '.id // .repository.id')"
 	fi
 	init_job="$(api POST "/api/v1/repositories/$repo_id/init" '{}' | jq -r .id)"
-	wait_for 180 "the repository init" bash -c "$(declare -f api); web='$web'; jar='$jar'; csrf=(-H 'x-restichub-csrf: 1'); [ \"\$(api GET /api/v1/jobs/$init_job | jq -r .status)\" = succeeded ]"
+	wait_for 180 "the repository init" job_succeeded "$init_job"
 	echo "$repo_id" >"$state_dir/repository-id"
 
 	i=0
