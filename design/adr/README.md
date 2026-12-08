@@ -46,7 +46,7 @@ To write a new record, copy [0000-template.md](0000-template.md) and use the nex
 | [0038](0038-agent-downloads-restic.md) | The agent downloads restic | accepted, the section "Source" changed by ADR-0057 |
 | [0039](0039-stall-watchdog-instead-of-job-time-limit.md) | A stall watchdog instead of a fixed job time limit | accepted, the grace for a fresh job superseded by ADR-0043, the rule of progress of a backup and a restore refined by ADR-0051 |
 | [0040](0040-remove-allow-list-hooks.md) | Remove the allow-list hooks | accepted |
-| [0041](0041-re-registration-and-duplicate-detection.md) | Re-registration that keeps the agent ID, and duplicate detection | accepted |
+| [0041](0041-re-registration-and-duplicate-detection.md) | Re-registration that keeps the agent ID, and duplicate detection | accepted, the pairs that count as a duplicate amended by ADR-0058 |
 | [0042](0042-agent-log-spool-and-acknowledgements.md) | The agent log spool and the log acknowledgements | accepted |
 | [0043](0043-no-grace-for-unlisted-running-jobs.md) | No grace for a running job that the hello omits | accepted |
 | [0044](0044-host-online-state.md) | The host online state is an open stream recorded in the database | accepted, the threshold of the alert "Host offline" amended by ADR-0052 |
@@ -63,3 +63,4 @@ To write a new record, copy [0000-template.md](0000-template.md) and use the nex
 | [0055](0055-about-environment.md) | The environment of the server in the About ResticHub answer | accepted, supersedes decision 5 of ADR-0054 |
 | [0056](0056-install-from-a-release-archive.md) | The control plane installs from a release archive with one script | accepted |
 | [0057](0057-control-plane-serves-the-agent-and-restic.md) | The control plane serves the agent and restic to the hosts | accepted, changes the section "Source" of ADR-0038 |
+| [0058](0058-a-live-old-record-is-no-duplicate.md) | A live old record is not a duplicate | accepted |

@@ -120,7 +120,7 @@ pub struct AgentView {
     pub created_at: String,
     pub revoked_at: Option<String>,
     pub revoked_by_user_id: Option<String>,
-    /// Another active host of the tenant that reported the same machine identifier.
+    /// Another active host of the tenant that can be a record of the same computer.
     pub possible_duplicate_of: Option<DuplicateOfView>,
 }
 
@@ -391,9 +391,10 @@ pub struct ReplaceAgentResponse {
 /// and revokes the old record (FR-ID-01).
 ///
 /// Both records must be active and must report the same machine identifier. This record must be
-/// newer than the old one, and the old one must have been silent for the online window, otherwise
-/// the answer is HTTP 404 or HTTP 409 `agent_recently_online`. The move and the revoke commit in
-/// one transaction; the running jobs of the old record are cancelled as for a revoke (FR-ID-04).
+/// newer than the old one, and the old one must have been silent since this record enrolled,
+/// otherwise the answer is HTTP 404. A contact of the old one within the online window gives HTTP
+/// 409 `agent_recently_online`. The move and the revoke commit in one transaction; the running jobs
+/// of the old record are cancelled as for a revoke (FR-ID-04).
 #[utoipa::path(
     post,
     path = "/api/v1/agents/{id}/replace",

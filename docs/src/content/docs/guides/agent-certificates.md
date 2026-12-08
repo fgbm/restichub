@@ -77,9 +77,11 @@ The host shows "Waiting for connection" until the new agent connects. It raises 
 
 ## Possible duplicates
 
-The agent sends a digest of a stable identifier of the computer when it enrolls: the `MachineGuid` on Windows and the file `/etc/machine-id` on Linux. The raw identifier stays on the computer. The control plane keeps only a keyed hash of the digest. The key comes from the KEK and the tenant. A tenant cannot learn that a computer is enrolled in another tenant. A database dump does not confirm that a computer is enrolled. Virtual machines that were cloned from one image can share an identifier. The warning is a hint, and you decide.
+The agent sends a digest of a stable identifier of the computer when it enrolls: the `MachineGuid` on Windows and the file `/etc/machine-id` on Linux. The raw identifier stays on the computer. The control plane keeps only a keyed hash of the digest. The key comes from the KEK and the tenant. A tenant cannot learn that a computer is enrolled in another tenant. A database dump does not confirm that a computer is enrolled.
 
-An enrollment token that is not bound to a host can enroll a computer with a known identifier. Then both records show the status "Possible duplicate" in the list of hosts. The page of the newer record shows the banner "This record may duplicate the older record "<hostname>". The old record was last seen <time>."
+Virtual machines that were cloned from one image can share an identifier. The control plane compares the time of the last contact to find them. The agent of a computer uses one record only. If the older record contacted the control plane more than 5 minutes after the newer record enrolled, the records are two computers. Two computers show no warning.
+
+An enrollment token that is not bound to a host can enroll a computer with a known identifier. When the older record is silent for 5 minutes, both records show the status "Possible duplicate" in the list of hosts. The warning is a hint, and you decide. The page of the newer record shows the banner "This record may duplicate the older record "<hostname>". The old record was last seen <time>."
 
 To merge the records:
 
@@ -94,6 +96,7 @@ The control plane replaces a record only when all these rules are true:
 - Both records are active.
 - Both records report the same computer identifier.
 - The record that you open is newer than the old record.
+- The old record had no contact after the newer record enrolled. The limit of 5 minutes applies here too.
 - The old record had no sign of life in the last 5 minutes. Otherwise the control plane refuses the replacement with HTTP 409 `agent_recently_online`. Set [`RESTICHUB_REPLACE_ONLINE_WINDOW_SECS`](/restichub/reference/environment-variables/) to change the window.
 
 For a pair that is not a possible duplicate, the control plane answers with HTTP 404.
