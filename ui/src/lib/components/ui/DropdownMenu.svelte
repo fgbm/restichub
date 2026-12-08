@@ -173,6 +173,11 @@
 		box-shadow: var(--rh-shadow-menu);
 	}
 
+	/* The highlighted item shows the focus, so the menu itself has no ring. */
+	:global(.rh-menu:focus-visible) {
+		outline: none;
+	}
+
 	:global(.rh-menu__item) {
 		display: flex;
 		align-items: center;
