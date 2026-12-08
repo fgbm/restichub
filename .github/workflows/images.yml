@@ -5,8 +5,9 @@ name: Images
 # The workflow starts from the CI completion event, not from a second build of
 # the same commits. The image is published only for a green main, and the build
 # and push steps never run for a pull request. The checkout uses the commit that
-# CI tested, so the image holds the tested tree. Each green commit gets the
-# immutable tag sha-<full sha>; the tag edge only moves forward.
+# CI tested, so the image holds the tested tree. The image holds the agent packages
+# of the same commit (ADR-0057). Each green commit gets the immutable tag
+# sha-<full sha>; the tag edge only moves forward.
 
 on:
   workflow_run:
@@ -23,9 +24,18 @@ env:
   IMAGE_NAME: ${{ github.repository }}-cp
 
 jobs:
+  packages:
+    name: Agent packages
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/agent-packages.yml
+    with:
+      ref: ${{ github.event.workflow_run.head_sha }}
+
   image:
     name: Publish the control plane image
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    needs: packages
     runs-on: ubuntu-latest
     # One group for each commit, so a newer commit never cancels the publish of
     # an older one. The stage deploy pins the image of a commit.
@@ -43,6 +53,17 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: echo "short_sha=${HEAD_SHA::7}" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: restichub-agent-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+
+      - name: Collect the files for the hosts
+        run: |
+          version="$(awk -F'"' '/^name = "restichub-agent"$/{getline; print $2; exit}' Cargo.lock)"
+          packaging/make-host-files.sh "$RUNNER_TEMP/packages" "$version" "$RUNNER_TEMP/host-files"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
@@ -54,6 +75,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-contexts: host-files=${{ runner.temp }}/host-files
           platforms: linux/amd64
           push: true
           tags: |

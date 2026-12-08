@@ -25,6 +25,7 @@ import type {
 	Agent,
 	AgentListResponse,
 	AgentQuery,
+	HostInstallation,
 	HostState,
 	AlertListResponse,
 	HostParameters,
@@ -1088,6 +1089,7 @@ export class MockApiService {
 	private tokens: ApiToken[] = makeTokens();
 	private agents: Agent[] = makeAgents();
 	private enrollmentTokens: EnrollmentToken[] = [];
+	private hostInstallation: HostInstallation = { restic_source: 'github' };
 	private repositories: Repository[] = makeRepositories();
 	private jobs: MockJob[] = makeJobs();
 	private maintenance = new Map<
@@ -2355,6 +2357,15 @@ export class MockApiService {
 
 	async updateAlertRules(request: UpdateAlertRulesRequest): Promise<AlertRule[]> {
 		return this.alertMock.updateAlertRules(request);
+	}
+
+	async getHostInstallation(): Promise<HostInstallation> {
+		return { ...this.hostInstallation };
+	}
+
+	async updateHostInstallation(request: HostInstallation): Promise<HostInstallation> {
+		this.hostInstallation = { ...request };
+		return this.getHostInstallation();
 	}
 
 	async listChannels(): Promise<ChannelList> {

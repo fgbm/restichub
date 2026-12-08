@@ -269,10 +269,42 @@ jobs:
           python3 -I -c 'import glob, sys, zipfile; zipfile.ZipFile(glob.glob(sys.argv[1] + "/*.zip")[0]).extract("restichub-agent.exe", sys.argv[2])' "$WINDOWS" "$RUNNER_TEMP/exe"
           packaging/check-windows-imports.sh "$RUNNER_TEMP/exe/restichub-agent.exe"
 
+  # The control plane serves these files to the hosts (ADR-0057). The packages are the files of
+  # this release, byte for byte, and the signature of the image covers them.
+  host-files:
+    name: Files for the hosts
+    needs: [version, agent, inspect]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-agent-linux-amd64
+          path: ${{ runner.temp }}/packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-agent-linux-arm64
+          path: ${{ runner.temp }}/packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-agent-windows-amd64
+          path: ${{ runner.temp }}/packages
+      - name: Collect the packages, the scripts and restic
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: packaging/make-host-files.sh "$RUNNER_TEMP/packages" "$VERSION" "$RUNNER_TEMP/host-files"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-files
+          path: ${{ runner.temp }}/host-files
+          if-no-files-found: error
+
   # A run without a tag builds the image and pushes nothing. It has no package permission.
   image:
     name: Image check (${{ matrix.platform }})
-    needs: [gates, version]
+    needs: [gates, version, host-files]
     if: github.event_name != 'push'
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -288,9 +320,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: host-files
+          path: ${{ runner.temp }}/host-files
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-contexts: host-files=${{ runner.temp }}/host-files
           platforms: ${{ matrix.platform }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push=false
           build-args: |
@@ -301,7 +338,7 @@ jobs:
 
   image-push:
     name: Image (${{ matrix.platform }})
-    needs: [gates, version]
+    needs: [gates, version, host-files]
     if: github.event_name == 'push'
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -325,6 +362,10 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: host-files
+          path: ${{ runner.temp }}/host-files
       # Each platform builds on a native runner and pushes by digest. The `manifest` job
       # joins the digests into one tag. The build creates no attestation here: the
       # `manifest` job signs and attests the digests.
@@ -332,6 +373,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-contexts: host-files=${{ runner.temp }}/host-files
           platforms: ${{ matrix.platform }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           labels: |
@@ -537,7 +579,7 @@ jobs:
   # the `sign` job.
   verify:
     name: Verify with the commands of the guide
-    needs: [version, sign]
+    needs: [version, manifest, sign]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -567,6 +609,16 @@ jobs:
           ASSETS: ${{ runner.temp }}/assets
           VERSION: ${{ needs.version.outputs.version }}
         run: packaging/verify-install-script.sh "$ASSETS" "$VERSION"
+      - name: Check the files for the hosts in the image (AC-IN-05)
+        env:
+          ASSETS: ${{ runner.temp }}/assets
+          VERSION: ${{ needs.version.outputs.version }}
+          IMAGE_REF: ${{ needs.manifest.outputs.ref }}
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            packaging/verify-host-files.sh "$IMAGE_REF" "$platform" "$ASSETS" "$VERSION"
+          done
 
   draft:
     name: Draft the release

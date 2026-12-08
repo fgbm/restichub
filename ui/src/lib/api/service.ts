@@ -37,6 +37,7 @@ import type {
 	CreateUserRequest,
 	CreatePlatformUserRequest,
 	EnrollmentToken,
+	HostInstallation,
 	HostParameters,
 	ParameterValueDef,
 	ReplaceAgentResponse,
@@ -263,6 +264,9 @@ export interface ApiService {
 	/** The setting of each alert kind (FR-MN-03). */
 	listAlertRules(): Promise<AlertRule[]>;
 	updateAlertRules(request: UpdateAlertRulesRequest): Promise<AlertRule[]>;
+	/** Only an Admin reads and changes it (FR-IN-11). */
+	getHostInstallation(): Promise<HostInstallation>;
+	updateHostInstallation(request: HostInstallation): Promise<HostInstallation>;
 	/** The notification channels of the organization (FR-MN-04). */
 	listChannels(): Promise<ChannelList>;
 	createChannel(request: CreateChannelRequest): Promise<ChannelSaved>;
@@ -471,6 +475,9 @@ const httpService: ApiService = {
 		api
 			.put<{ items: AlertRule[] }>(endpoints.alerts.rules, request)
 			.then((response) => response.items),
+	getHostInstallation: () => api.get<HostInstallation>(endpoints.hostInstallation),
+	updateHostInstallation: (request) =>
+		api.put<HostInstallation>(endpoints.hostInstallation, request),
 	listChannels: () => api.get<ChannelList>(endpoints.channels.list),
 	createChannel: (request) => api.post<ChannelSaved>(endpoints.channels.create, request),
 	updateChannel: (id, request) => api.patch<ChannelSaved>(endpoints.channels.byId(id), request),

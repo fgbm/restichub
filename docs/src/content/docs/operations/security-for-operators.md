@@ -38,6 +38,7 @@ Apply all controls that your storage supports.
 |---|---|---|
 | A compromised agent reads or deletes a repository. | Secrets exist for one job only. Storage controls. | You accept the risk. Use the controls above. |
 | A compromised control plane sends harmful steps. | Steps are typed. A restore writes only below a restore directory. A script runs only where the trust mode is on. | The control plane can still send restic steps, such as `forget` with a short retention. A restore below a root that covers system or user files, such as `/` or `/home`, can lead to code execution. Set narrow restore directories. |
+| A compromised control plane gives a changed agent to a host. | A person on the host starts each installation and each upgrade. The control plane cannot start one. The agent verifies the signature of restic, also from the control plane. | The person who runs the install command trusts the control plane. Install the agent by hand from a [verified release](/restichub/operations/verify-a-release/) if you do not accept this risk. |
 | A restore leaves a setuid or setgid program, or a program with a file capability, in a directory that another account can open. The account runs the program outside the unit. | The default restore directory has mode 0700. Restic creates a new target directory with mode 0700. | An old snapshot can hold an old setuid program, or a program with a file capability, that has a known vulnerability. Create each additional restore directory with mode 0700, or mount it with `nosuid`. To find such programs, run `find <dir> -perm /6000` and `getcap -r <dir>`. |
 | An Operator points a script at another server through a text parameter. The script sends the secret value of the host to that server. | Only an Admin sets, changes or removes a secret parameter value. The audit log records each change. The agent masks the value in the log. | An Operator still changes a text value and so points the script at another server. The Admin-only secret value and the audit log limit the damage. |
 | A network attacker alters or replays a job. A control plane without the signing key sends a job. | The control plane signs each job. The agent checks the signature, the addressee, the expiry time and the replay journal. | Nothing known. |
@@ -46,6 +47,7 @@ Apply all controls that your storage supports.
 | One agent acts as another agent or tenant. | The identity comes from the mTLS certificate. Row-level security separates the tenants. | Nothing known. |
 | Someone steals an enrollment token. | A token works one time and expires. | A false agent gets the jobs of its tenant until you revoke it. |
 | Someone floods the enrollment endpoint. | A rate limit for each address and for each token. | A distributed attack. Use a reverse proxy. |
+| Someone floods the downloads of the agent and restic. | A limit on the number, the speed and the time of the downloads. | A flood can delay an installation, or fill the network link of the server. Use a filter in front of the server. |
 
 ## Related pages
 

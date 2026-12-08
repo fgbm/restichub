@@ -239,6 +239,10 @@ A user can be a member of more than one tenant. In the MVP a role applies to the
 | FR-IN-06 | Agent removal: stop the service, remove the files, revoke the certificate. | 1.0 |
 | FR-IN-07 | The agent registers by hand. A person on the host unpacks the agent package and runs `restichub-agent register --url <control-plane-url> --token <token>`. The `--token` flag is the documented default. The options `--token-file <path>` and the standard input are optional, for a script. The token is single use with a short TTL and an Admin can revoke it. The agent generates its key pair, enrolls and stores its identity in the protected configuration directory. | M |
 | FR-IN-08 | The agent installs itself as an operating system service. A person on the host runs `restichub-agent install-service`. The command writes and enables a Windows service or a systemd unit (launchd on macOS in 1.0). | M (Windows, Linux), 1.0 (macOS) |
+| FR-IN-09 | The CP image holds the agent packages of its release and one signed restic release. The CP serves them to the hosts with no sign-in (ADR-0057). | 1.0 |
+| FR-IN-10 | One command installs and registers a host, on Linux and on Windows. The same script upgrades the agent of a registered host. The host needs access to the CP and to no other server (ADR-0057). | 1.0 |
+| FR-IN-11 | An Admin selects the source of restic for the organization: GitHub or the CP. The default is GitHub. The install commands of the Web UI use the selected source (ADR-0057). | 1.0 |
+| FR-IN-12 | A flood of downloads of the host files does not stop or delay the jobs, the agent streams, the API or the Web UI (ADR-0057). | 1.0 |
 
 FR-IN-03, FR-IN-04 and FR-IN-05 are out of the MVP. The MVP installs an agent by hand (ADR-0032).
 

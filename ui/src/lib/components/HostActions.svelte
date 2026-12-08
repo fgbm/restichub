@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { ApiError, fieldError, service } from '#lib/api/index.ts';
 	import type { Agent, ApiProblem, EnrollmentTokenCreated } from '#lib/api/index.ts';
-	import { Alert, Button, ConfirmDialog, CopyField, Dialog, TextField } from './ui/index.ts';
+	import InstallCommand from './InstallCommand.svelte';
+	import { Alert, Button, ConfirmDialog, Dialog, TextField } from './ui/index.ts';
 	import { t, tErrorCode } from '#lib/i18n/index.ts';
 	import { focusFirstInvalid } from '#lib/form.ts';
 	import { relativeTime } from '#lib/format.ts';
+	import { hostOs } from '#lib/install-command.ts';
 	import { pushToast } from '#lib/stores/toasts.svelte.ts';
 
 	// The host name the control plane accepts (validate_display_name).
@@ -34,15 +35,6 @@
 	let replaceTarget = $state<Agent | null>(null);
 	let replaceOpen = $state(false);
 	let replacing = $state(false);
-
-	// The registration command carries this installation URL (ADR-0032).
-	let origin = $state('');
-	onMount(() => {
-		origin = window.location.origin;
-	});
-	const reregisterCommand = $derived(
-		t('hosts.reregisterCommand', { url: origin, token: reregisterToken?.token ?? '<token>' })
-	);
 
 	const renameLength = $derived(Array.from(renameName.trim()).length);
 	const renameValid = $derived(renameLength >= 1 && renameLength <= HOSTNAME_MAX_LENGTH);
@@ -172,11 +164,10 @@
 
 <Dialog bind:open={reregisterTokenOpen} size="lg" title={t('hosts.reregisterTokenTitle')}>
 	{#if reregisterToken}
-		<Alert tone="attention" icon="key" title={t('tokens.valueOnceBody')}>
+		<Alert tone="attention" icon="key" title={t('hosts.commandOnce')}>
 			{t('hosts.reregisterNote', { name: reregisterTarget?.hostname ?? '' })}
 		</Alert>
-		<CopyField value={reregisterToken.token} label={t('hosts.tokenValue')} secret />
-		<CopyField value={reregisterCommand} label={t('hosts.installCommand')} />
+		<InstallCommand token={reregisterToken.token} force os={hostOs(reregisterTarget?.os ?? '')} />
 	{/if}
 	{#snippet footer()}
 		<Button variant="primary" onclick={() => (reregisterTokenOpen = false)}>

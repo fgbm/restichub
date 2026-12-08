@@ -100,6 +100,8 @@ export const ru: Record<MessageKey, string> = {
 	'about.loadFailedHint': 'Проверьте связь с сервером управления и повторите попытку.',
 	'settings.title': 'Настройки',
 	'settings.sections': 'Разделы настроек',
+	'settings.group.hosts': 'Хосты',
+	'nav.agentInstallation': 'Установка агентов',
 	'settings.group.access': 'Доступ',
 
 	// Common
@@ -491,11 +493,10 @@ export const ru: Record<MessageKey, string> = {
 	'hosts.add': 'Добавить хост',
 	'hosts.addFirst': 'Добавить первый хост',
 	'hosts.addTitle': 'Добавить хост',
-	'hosts.addDescription':
-		'Создайте одноразовый токен регистрации. Его использует команда регистрации на хосте.',
+	'hosts.addDescription': 'ResticHub создаст команду установки с одноразовым токеном.',
 	'hosts.emptyTitle': 'Хостов пока нет',
 	'hosts.emptyDescription':
-		'Зарегистрируйте первый агент, чтобы запустить резервное копирование. Команда регистрации содержит одноразовый токен.',
+		'Зарегистрируйте первый агент, чтобы запустить резервное копирование. Команда установки содержит одноразовый токен.',
 	'hosts.hostname': 'Имя хоста',
 	'hosts.host': 'Хост',
 	'hosts.searchPlaceholder': 'Поиск по имени или метке',
@@ -528,10 +529,9 @@ export const ru: Record<MessageKey, string> = {
 	'hosts.reregisterBody':
 		'Это действие создаст одноразовый токен для хоста «{name}». Хост сохранит планы, репозитории и метки. Когда агент зарегистрируется с токеном, старый сертификат сразу перестанет работать. Продолжить?',
 	'hosts.reregisterCreate': 'Создать токен',
-	'hosts.reregisterTokenTitle': 'Скопируйте токен повторной регистрации',
+	'hosts.reregisterTokenTitle': 'Зарегистрируйте хост заново',
 	'hosts.reregisterNote':
 		'Токен действует один раз и истекает через час. Выполните команду на компьютере хоста «{name}».',
-	'hosts.reregisterCommand': 'restichub-agent register --force --url {url} --token {token}',
 	'hosts.duplicate': 'Дубль',
 	'hosts.duplicateTitle':
 		'Возможный дубль хоста «{name}»: другой активный хост сообщил об этом же компьютере.',
@@ -552,13 +552,23 @@ export const ru: Record<MessageKey, string> = {
 	'hosts.labels': 'Метки',
 	'hosts.labelsPlaceholder': 'Добавьте метку и нажмите Enter',
 	'hosts.labelInvalid': 'Только латинские буквы a-z, цифры 0-9 и дефис.',
-	'hosts.createToken': 'Создать токен',
-	'hosts.tokenTitle': 'Скопируйте токен регистрации',
-	'hosts.tokenValue': 'Токен регистрации',
+	'hosts.createToken': 'Показать команду',
+	'hosts.installTitle': 'Установите агент на хост',
+	'hosts.commandOnce': 'Команда показывается один раз',
 	'hosts.tokenCreated': 'Токен регистрации создан.',
-	'hosts.tokenNote': 'Токен действует один раз и истекает через час.',
-	'hosts.installCommand': 'Команда установки',
-	'hosts.installPlaceholder': 'restichub-agent register --url {url} --token {token}',
+	'hosts.tokenNote': 'Токен в ней действует один раз и истекает через час.',
+	'hosts.howToUpdate': 'Как обновить',
+	'hosts.updateTitle': 'Обновите агент на хосте',
+	'hosts.updateBody':
+		'Команда установит агент {version}. Регистрация, планы и метки хоста сохранятся.',
+	'install.os': 'Операционная система',
+	'install.linux': 'Linux',
+	'install.windows': 'Windows',
+	'install.run.linux': 'Выполните на хосте в терминале.',
+	'install.run.windows': 'Выполните на хосте в PowerShell от имени администратора.',
+	'install.byHand': 'Установить вручную',
+	'install.package': 'Скачайте и распакуйте пакет:',
+	'install.packageRun': 'Затем выполните в его папке:',
 	'hosts.pending.title': 'Ожидают регистрации',
 	'hosts.pending.subtitle': 'Токены регистрации, которые ждут хост.',
 	'hosts.pending.meta': 'Создан: {name} · {created} · истекает {expires}',
@@ -1572,6 +1582,15 @@ export const ru: Record<MessageKey, string> = {
 	'alerts.cond.job_failed': 'Задание «{what}» завершилось ошибкой ({code}).',
 
 	// Alert rules (FR-MN-03)
+	'hostInstallation.title': 'Установка агентов',
+	'hostInstallation.description': 'Откуда хосты скачивают restic.',
+	'hostInstallation.fromControlPlane': 'Скачивать restic с сервера управления',
+	'hostInstallation.fromControlPlaneHelp':
+		'Для хостов без интернета. Если выключено, хосты скачивают restic с GitHub.',
+	'hostInstallation.note':
+		'Настройка меняет команды установки и обновления, которые показывает ResticHub.',
+	'hostInstallation.saved': 'Настройка сохранена.',
+
 	'rules.title': 'Правила оповещений',
 	'rules.description': 'Выберите, какие состояния создают оповещение и отправляют сообщение.',
 	'rules.save': 'Сохранить правила',
@@ -1650,6 +1669,7 @@ export const ru: Record<MessageKey, string> = {
 	'audit.action.channel_update': 'Изменение канала',
 	'audit.action.channel_delete': 'Удаление канала',
 	'audit.action.alert_rule_update': 'Изменение правил оповещений',
+	'audit.action.host_installation_update': 'Изменение установки агентов',
 	'audit.action.alert_sent': 'Отправка сообщения об оповещении',
 
 	// Validation reasons

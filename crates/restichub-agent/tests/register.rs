@@ -336,6 +336,7 @@ async fn fr_in_07_a_failed_restic_install_says_that_the_token_is_not_used() {
         platform: restichub_agent::restic_release::Platform::host().expect("a restic platform"),
         key: restichub_agent::restic_release::release_key().expect("the release key"),
         probe: &|_| Ok("0.19.1".to_owned()),
+        source: restichub_agent::restic_release::ResticSource::GitHub,
     };
     let missing = dir.join("missing");
     let supply = restichub_agent::restic_release::Supply::Files {
@@ -422,6 +423,7 @@ async fn fr_in_07_provision_and_register_does_not_prepare_the_directories_again(
         platform: restichub_agent::restic_release::Platform::host().expect("a restic platform"),
         key: restichub_agent::restic_release::release_key().expect("the release key"),
         probe: &|_| Ok("0.19.1".to_owned()),
+        source: restichub_agent::restic_release::ResticSource::GitHub,
     };
     let missing = dir.join("missing");
     let supply = restichub_agent::restic_release::Supply::Files {

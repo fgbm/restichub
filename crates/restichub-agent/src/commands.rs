@@ -7,7 +7,7 @@ use std::sync::mpsc::Receiver;
 use anyhow::{Context, Result, bail};
 use time::OffsetDateTime;
 
-use crate::cli::{InstallOptions, RegisterOptions, ResticFileOptions, UpdateOptions};
+use crate::cli::{InstallOptions, RegisterOptions, ResticOptions, UpdateOptions};
 use crate::enroll::{Client, Facts};
 use crate::identity::{StoredIdentity, StoredSigningKeys, generate_key_and_csr};
 use crate::machine_id::MachineId;
@@ -15,6 +15,7 @@ use crate::paths::UntrustedIdentity;
 use crate::preflight::ChangeableIdentity;
 use crate::program_repair::HostRecord;
 use crate::restic::{Restic, ResticBinary};
+use crate::restic_control_plane::ControlPlane;
 use crate::restic_install::Installer;
 use crate::restic_release::Supply;
 use crate::restic_store::Layout;
@@ -92,7 +93,7 @@ impl std::fmt::Display for NoRestic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "restic is not installed or differs from its record: {}; the service stays stopped until an administrator runs `restichub-agent install-service`, which installs restic and starts the service; on a host without the restic download, add `--restic-archive <ARCHIVE>` with the restic release archive for this host",
+            "restic is not installed or differs from its record: {}; the service stays stopped until an administrator runs `restichub-agent install-service`, which installs restic and starts the service; on a host without access to GitHub, add `--restic-source control-plane`",
             self.cause
         )
     }
@@ -209,13 +210,16 @@ pub fn register(options: &RegisterOptions, dir: &Path) -> Result<()> {
     let cache = crate::paths::cache_dir();
     let prepared = PreparedDirectories::prepare(options, dir, &cache)?;
     place_program()?;
-    let installer = Installer::host()?;
+    let installer = Installer::host(&options.restic)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .context("cannot start the runtime")?;
     let registered = runtime.block_on(async {
-        let supply = crate::restic_install::supply(&options.restic)?;
+        let supply = crate::restic_install::supply(&options.restic, installer.source, || {
+            let url = options.url.as_deref().unwrap_or_default();
+            ControlPlane::for_enrollment(url, options.ca_file.as_deref())
+        })?;
         provision_and_register(options, &prepared, &installer, &supply).await
     });
     if program.rebuilt.replaced() {
@@ -430,7 +434,7 @@ pub fn install_service(options: &InstallOptions) -> Result<()> {
         options.verbose,
     )?;
     place_program()?;
-    let restic = ensure_restic(&options.restic)?;
+    let restic = ensure_restic(&options.restic, &dir)?;
     program.start_service_from_tree(&HostRecord, crate::paths::check_program_files)?;
     let report =
         crate::setup::install_and_wait(&HostService, &dir, restic.path(), WaitOptions::default())?;
@@ -500,17 +504,28 @@ fn refuse_changeable_identity(
 /// # Errors
 ///
 /// Returns an error when the runtime cannot start or the install fails.
-pub fn ensure_restic(options: &ResticFileOptions) -> Result<ResticBinary> {
-    let installer = Installer::host()?;
+pub fn ensure_restic(options: &ResticOptions, dir: &Path) -> Result<ResticBinary> {
+    let installer = Installer::host(options)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .context("cannot start the runtime")?;
     runtime.block_on(async {
-        let supply = crate::restic_install::supply(options)?;
+        let supply = registered_supply(options, &installer, dir)?;
         installer.ensure(&supply).await
     })?;
     ResticBinary::installed(&installer.layout)
+}
+
+fn registered_supply(
+    options: &ResticOptions,
+    installer: &Installer<'_>,
+    dir: &Path,
+) -> Result<Supply> {
+    crate::restic_install::supply(options, installer.source, || {
+        check_identity(dir)?;
+        ControlPlane::for_identity(&crate::setup::require_identity(dir)?)
+    })
 }
 
 /// Downloads the latest restic and replaces the installed one (ADR-0038).
@@ -522,18 +537,19 @@ pub fn ensure_restic(options: &ResticFileOptions) -> Result<ResticBinary> {
 /// Returns an error when the process is not elevated or the update fails. The old binary stays.
 pub fn restic_update(options: &UpdateOptions) -> Result<()> {
     crate::preflight::ensure_elevated()?;
-    crate::paths::ensure_config_dir(&crate::paths::config_dir())?;
+    let dir = crate::paths::config_dir();
+    crate::paths::ensure_config_dir(&dir)?;
     if !options.no_restart {
         // The restart at the end would stop a job and its restic (FR-AG-10).
-        refuse_running_job(&HostService, &crate::paths::config_dir())?;
+        refuse_running_job(&HostService, &dir)?;
     }
-    let installer = Installer::host()?;
+    let installer = Installer::host(&options.restic)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .context("cannot start the runtime")?;
     runtime.block_on(async {
-        let supply = crate::restic_install::supply(&options.restic)?;
+        let supply = registered_supply(&options.restic, &installer, &dir)?;
         installer
             .update_with(&supply, options.allow_downgrade)
             .await

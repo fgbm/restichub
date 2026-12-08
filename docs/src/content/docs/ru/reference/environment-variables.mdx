@@ -18,6 +18,7 @@ import Ui from '../../../../components/Ui.astro';
 | `RESTICHUB_LOG_FORMAT` | `text` | Формат журнала: `text` или `json`. |
 | `RESTICHUB_LOG_LEVEL` | `info` | Уровень журнала, например `info` или `debug`. |
 | `RESTICHUB_TRUSTED_PROXIES` | нет | Сети обратных прокси в формате CIDR через запятую. Заголовку `X-Forwarded-For` сервер управления доверяет только из этих сетей. См. [Предел частоты регистрации агентов](/restichub/ru/operations/enrollment-rate-limit/). |
+| `RESTICHUB_DOWNLOAD_DIR` | нет | Каталог файлов, которые скачивают хосты (см. [Файлы на сервере управления](/restichub/ru/reference/agent-packages/#файлы-на-сервере-управления)). Его задаёт образ сервера управления. Без него сервер управления не раздаёт файлы. |
 | `RESTICHUB_TENANCY_MODE` | `single` | `single` или `multi`. |
 | `RESTICHUB_TENANCY_DEFAULT_TENANT` | `default` | Имя организации, которую использует режим `single`. |
 | `RESTICHUB_LOG_RETENTION_DAYS` | `30` | Сколько дней сервер управления хранит текст журналов заданий. Наименьшее значение — 1, наибольшее — 36500. См. [Задания](/restichub/ru/concepts/job-lifecycle/). |

@@ -255,9 +255,20 @@ The script does these steps:
 
 If a step after the rename fails, the script prints the commands that start the stack of the clone again, and writes them to `ROLLBACK.txt`. See [Go back after a move from git](#go-back-after-a-move-from-git).
 
-## Upgrade an agent on Linux
+## Upgrade an agent
 
 You do not register the host again. The identity, the restic record and the trust mode stay.
+
+1. Open the page of the host as an Admin.
+2. In the section "General", select "How to update". The button shows if the agent is older than the control plane.
+3. Copy the command.
+4. Run the command on the host. On Linux, use a terminal. On Windows, start PowerShell with "Run as administrator".
+
+The command downloads the agent from the control plane, thus the host needs no internet access. If a job runs in the service, the command refuses. Wait for the job to end, then run the command again.
+
+The next two sections show how to upgrade by hand from a release.
+
+## Upgrade an agent on Linux
 
 1. On the host, download the new agent package:
 
@@ -408,13 +419,18 @@ Upgrade the agents only after the new control plane works.
 ### Control plane
 
 - Make the backup of the database as the PostgreSQL superuser of the stack, as [Back up the control plane](/restichub/operations/back-up-the-control-plane/#back-up-the-database) shows. The command of the 0.1.0-rc.4 documentation, `pg_dump -U restichub_owner`, does not work. The tables have row-level security, so the dump stops with `query would be affected by row-level security policy`.
-- Ten database migrations (0049 to 0058) run at the first start. The migrations 0049 to 0055 add the indexes and the fields of the lists, and the password reset of a platform account. They also add the user name of a rest-server and the stream state of a host. A blank email of an account becomes no email. The migration 0055 replaces the unique keys of the names. The migrations 0056 and 0057 move the repository to the plan and add the profile parameters. The migration 0058 adds the priority of a profile. See the sections below.
+- Eleven database migrations (0049 to 0059) run at the first start. The migrations 0049 to 0055 add the indexes and the fields of the lists, and the password reset of a platform account. They also add the user name of a rest-server and the stream state of a host. A blank email of an account becomes no email. The migration 0055 replaces the unique keys of the names. The migrations 0056 and 0057 move the repository to the plan and add the profile parameters. The migration 0058 adds the priority of a profile. The migration 0059 adds the source of restic. See the sections below.
 - Names may now contain any text. The name of a profile, a plan or an alert channel is 1 to 100 characters, with any letters, spaces and emoji. It is unique in the tenant, and the letter case does not matter. The names that you made before stay valid.
 - The comparison of names uses the function `lower()` of PostgreSQL, so it follows the `LC_CTYPE` of the database. The reference stack uses `en_US.utf8`. With the locale `C`, only the ASCII letters fold. Then the names "Ночной" and "НОЧНОЙ" can both exist.
 - One location holds one repository. The control plane refuses a new or changed repository with the location of another repository of the tenant. It does not delete a duplicate that exists. It logs a warning, and the list of repositories shows the mark "Shared location". Delete the duplicate records in ResticHub. A delete never deletes restic data. See [Add a repository](/restichub/getting-started/add-a-repository/).
 - A local repository is bound to its host. The control plane refuses a job of a local repository on another host with the reason `not_repository_host`. If several hosts used one shared network disk (NFS or SMB) as a local repository, move this repository to rest-server or SFTP. To find and correct the old plans, see [Repositories saved before this rule](/restichub/getting-started/add-a-repository/#repositories-saved-before-this-rule).
 - For each REST server repository with a password, enter the user name of the account in the field "User name". See [User name of a rest-server](/restichub/reference/agent-version-compatibility/#user-name-of-a-rest-server).
 - Scripts and other API clients get new error codes. A refused delete returns a code with the reason instead of `conflict`, for example `repository_in_use` or `profile_in_use`. A new local repository needs `maintenance_agent_id`. A taken user name or email returns `username_taken` or `email_taken`. See [Status and reason codes](/restichub/reference/status-codes/).
+
+### Hosts and restic
+
+- The control plane serves the agent and restic to the hosts, and the dialog "Add host" shows one install command. See [Add a host](/restichub/getting-started/add-a-host/). The default source of restic is GitHub, so no host changes.
+- If a reverse proxy passes only some paths to the control plane, add the path `/download/`.
 
 ### The repository in the plan
 

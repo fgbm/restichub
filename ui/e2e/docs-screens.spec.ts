@@ -80,7 +80,16 @@ const frames: Frame[] = [
 		act: async (page, text) => {
 			await page.getByRole('button', { name: text('hosts.add'), exact: true }).click();
 			await page.getByRole('button', { name: text('hosts.createToken'), exact: true }).click();
-			await page.locator('.copy-field').first().waitFor();
+			await page.locator('.command:visible').waitFor();
+			// The command shows the address of the test server.
+			await page.locator('.command__text span').evaluateAll((words) => {
+				for (const word of words) {
+					word.textContent = (word.textContent ?? '').replace(
+						location.origin,
+						'https://restichub.example.com'
+					);
+				}
+			});
 		}
 	},
 	{ name: 'repositories-list', path: '/repositories' },

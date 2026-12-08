@@ -47,17 +47,14 @@ import Screen from '../../../../components/Screen.astro';
 
    Результат: вы вошли как администратор. См. [Первый администратор](/restichub/ru/getting-started/install-control-plane/#первый-администратор).
 
-5. **Зарегистрируйте хост (5 мин).** На хосте выполните эти команды от `root`. Последнюю команду скопируйте из диалога «Добавить хост» («Хосты» → «Добавить хост» → «Создать токен»):
+5. **Зарегистрируйте хост (5 мин).** Нажмите «Хосты» → «Добавить хост» → «Показать команду». Скопируйте команду и выполните её на хосте:
 
    ```sh
-   VERSION=<version>
-   curl -fsSLO "https://github.com/fgbm/restichub/releases/download/v${VERSION}/restichub-agent-${VERSION}-linux-amd64.tar.gz"
-   tar -xzf "restichub-agent-${VERSION}-linux-amd64.tar.gz"
-   sudo ./restichub-agent register --url https://restichub.example.com --token <token>
+   curl -fsSL https://restichub.example.com/download/agent-install.sh | sudo sh -s -- --url https://restichub.example.com --token <token> --restic-source github
    ```
 
 
-   <Screen name="hosts-add-command" alt="Диалог «Добавить хост» с токеном и командой register" />
+   <Screen name="hosts-add-command" alt="Диалог «Добавить хост» с вкладками Linux и Windows и командой установки" />
 
    Результат: на экране «Хосты» у хоста состояние «В сети». Агент сам скачивает restic. См. [Регистрация агента](/restichub/ru/getting-started/add-a-host/).
 

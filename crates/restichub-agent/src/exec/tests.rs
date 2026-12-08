@@ -177,7 +177,7 @@ fn fr_ag_11_an_update_takes_effect_for_the_next_spawn() {
     use restichub_proto::agent::v1::ProcessPriority;
     use sha2::Digest as _;
 
-    use crate::restic_release::VerifiedRelease;
+    use crate::restic_release::{ResticSource, VerifiedRelease};
     use crate::restic_store::Layout;
 
     let base = temp_path("update");
@@ -194,7 +194,7 @@ fn fr_ag_11_an_update_takes_effect_for_the_next_spawn() {
     };
     let probe = |_: &Path| Ok("0.19.1".to_owned());
     let first = layout
-        .install(&release(b""), &probe)
+        .install(&release(b""), &probe, ResticSource::default())
         .expect("first install");
     let jobs = crate::jobs::Jobs::open(
         layout.binary_path(),
@@ -218,7 +218,9 @@ fn fr_ag_11_an_update_takes_effect_for_the_next_spawn() {
     };
     spawn(&jobs.expected_sha256().expect("hash")).expect("the first binary runs");
 
-    let second = layout.install(&release(b"update"), &probe).expect("update");
+    let second = layout
+        .install(&release(b"update"), &probe, ResticSource::default())
+        .expect("update");
     assert_ne!(first.sha256, second.sha256);
     let Err(stale) = spawn(&first.sha256) else {
         panic!("the old hash must no longer match");

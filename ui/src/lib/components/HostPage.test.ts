@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 	getAgentParameters: vi.fn(),
 	replaceAgentParameters: vi.fn(),
 	listSecrets: vi.fn(),
+	getHostInstallation: vi.fn(),
 	pushToast: vi.fn()
 }));
 
@@ -65,7 +66,8 @@ vi.mock('#lib/api/index.ts', async (importOriginal) => {
 			renameAgent: mocks.renameAgent,
 			getAgentParameters: mocks.getAgentParameters,
 			replaceAgentParameters: mocks.replaceAgentParameters,
-			listSecrets: mocks.listSecrets
+			listSecrets: mocks.listSecrets,
+			getHostInstallation: mocks.getHostInstallation
 		}
 	};
 });
@@ -114,6 +116,7 @@ describe('the host page', () => {
 		mocks.getAgentParameters.mockResolvedValue({ agent_id: 'a_01', parameters: [] });
 		mocks.replaceAgentParameters.mockResolvedValue({ agent_id: 'a_01', parameters: [] });
 		mocks.listSecrets.mockResolvedValue([]);
+		mocks.getHostInstallation.mockResolvedValue({ restic_source: 'control_plane' });
 	});
 
 	it('shows the properties, the restore directories and the rule for the targets', async () => {
@@ -280,6 +283,35 @@ describe('the host page', () => {
 			.closest('section') as HTMLElement;
 		expect(within(danger).getByRole('button', { name: 'Re-register' })).toBeInTheDocument();
 		expect(within(danger).getByRole('button', { name: 'Revoke agent' })).toBeInTheDocument();
+	});
+
+	it.each(['update_available', 'unsupported'])(
+		'ac_in_09 shows an Admin the update command for the version state %s',
+		async (version_status) => {
+			const user = userEvent.setup();
+			mocks.getAgent.mockResolvedValue(agent({ version_status }));
+			render(HostPage, { hostId: 'a_01' });
+
+			await user.click(await screen.findByRole('button', { name: 'How to update' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Update the agent on the host' });
+			const command = await within(dialog).findByRole('code');
+			expect(command).toHaveTextContent(/agent-install\.sh .* --restic-source control-plane$/);
+			expect(command).not.toHaveTextContent('--token');
+		}
+	);
+
+	it('ac_in_09 hides the update command from the other roles and for a current agent', async () => {
+		const { unmount } = render(HostPage, { hostId: 'a_01' });
+		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+		expect(screen.queryByRole('button', { name: 'How to update' })).not.toBeInTheDocument();
+		unmount();
+
+		session.role = 'operator';
+		mocks.getAgent.mockResolvedValue(agent({ version_status: 'unsupported' }));
+		render(HostPage, { hostId: 'a_01' });
+		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+		expect(screen.queryByRole('button', { name: 'How to update' })).not.toBeInTheDocument();
+		expect(mocks.getHostInstallation).not.toHaveBeenCalled();
 	});
 
 	it('hides the write actions from a viewer', async () => {

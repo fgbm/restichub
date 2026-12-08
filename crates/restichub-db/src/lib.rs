@@ -26,6 +26,7 @@ pub mod dashboard;
 pub mod delivery;
 pub mod enrollment_tokens;
 pub mod enums;
+pub mod host_installation;
 pub mod ids;
 pub mod job_logs;
 pub mod job_search;

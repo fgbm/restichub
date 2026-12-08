@@ -480,6 +480,11 @@ export type AlertRule = components['schemas']['AlertRuleView'];
 
 export type UpdateAlertRulesRequest = components['schemas']['UpdateAlertRulesRequest'];
 
+/** How the hosts of the organization are installed (FR-IN-11). */
+export type HostInstallation = components['schemas']['HostInstallation'];
+
+export type ResticSource = components['schemas']['ResticSource'];
+
 export interface AlertQuery {
 	status?: 'open' | 'resolved' | 'all';
 	/** A comma list of kinds. */

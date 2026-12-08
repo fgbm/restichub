@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
 
+use crate::restic_release::ResticSource;
+
 pub const USAGE: &str = "\
 restichub-agent - the ResticHub backup agent
 
@@ -42,10 +44,11 @@ REGISTER OPTIONS:
   --help             print this help
 
 RESTIC OPTIONS (register, install-service, restic update):
+  --restic-source SOURCE   where this host downloads restic from: github or control-plane (default: the last choice, at first github)
   --restic-archive PATH    restic release archive for this host, instead of the download
   --restic-sums PATH       the SHA256SUMS file of that release
   --restic-sums-sig PATH   the SHA256SUMS.asc signature of that file
-  HTTPS_PROXY, NO_PROXY    the proxy of the download (an http:// proxy URL)
+  HTTPS_PROXY, NO_PROXY    the proxy of the download from GitHub (an http:// proxy URL)
 
 RESTIC UPDATE OPTIONS:
   --allow-downgrade        install a release that is older than the installed one
@@ -81,18 +84,20 @@ pub struct RegisterOptions {
     pub no_service: bool,
     pub trust_server_scripts: bool,
     pub verbose: bool,
-    pub restic: ResticFileOptions,
+    pub restic: ResticOptions,
 }
 
 #[derive(Debug, Default, Clone)]
 pub struct InstallOptions {
     pub verbose: bool,
-    pub restic: ResticFileOptions,
+    pub restic: ResticOptions,
 }
 
-/// The offline release files of restic (ADR-0038). All three or none.
+/// The offline release files come all three or none (ADR-0038).
 #[derive(Debug, Default, Clone)]
-pub struct ResticFileOptions {
+pub struct ResticOptions {
+    /// The host keeps its choice when the option is absent (ADR-0057).
+    pub source: Option<ResticSource>,
     pub archive: Option<PathBuf>,
     pub sums: Option<PathBuf>,
     pub sums_signature: Option<PathBuf>,
@@ -100,7 +105,7 @@ pub struct ResticFileOptions {
 
 #[derive(Debug, Default, Clone)]
 pub struct UpdateOptions {
-    pub restic: ResticFileOptions,
+    pub restic: ResticOptions,
     pub allow_downgrade: bool,
     pub no_restart: bool,
 }
@@ -237,9 +242,13 @@ fn take_restic_option(
     name: &str,
     args: &[String],
     index: &mut usize,
-    options: &mut ResticFileOptions,
+    options: &mut ResticOptions,
 ) -> Result<bool> {
     let slot = match name {
+        "--restic-source" => {
+            options.source = Some(ResticSource::parse(&take_value(args, index, name)?)?);
+            return Ok(true);
+        }
         "--restic-archive" => &mut options.archive,
         "--restic-sums" => &mut options.sums,
         "--restic-sums-sig" => &mut options.sums_signature,
@@ -378,6 +387,27 @@ mod tests {
         assert!(parse_args(&["restic"]).is_err());
         assert!(parse_args(&["restic", "downgrade"]).is_err());
         assert!(parse_args(&["install-service", "--nope"]).is_err());
+    }
+
+    #[test]
+    fn ac_in_12_each_restic_command_reads_the_source() {
+        let register =
+            parse_args(&["register", "--restic-source", "control-plane"]).expect("command");
+        assert!(matches!(
+            register,
+            Command::Register(options) if options.restic.source == Some(ResticSource::ControlPlane)
+        ));
+        let install = parse_args(&["install-service", "--restic-source=github"]).expect("command");
+        assert!(matches!(
+            install,
+            Command::InstallService(options) if options.restic.source == Some(ResticSource::GitHub)
+        ));
+        let update = parse_args(&["restic", "update"]).expect("command");
+        assert!(
+            matches!(update, Command::ResticUpdate(options) if options.restic.source.is_none())
+        );
+        assert!(parse_args(&["restic", "update", "--restic-source", "mirror"]).is_err());
+        assert!(parse_args(&["restic", "update", "--restic-source"]).is_err());
     }
 
     #[test]

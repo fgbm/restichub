@@ -68,6 +68,18 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: "get",
+        path: "/download/{file}",
+        access: Access::Public,
+        handler: || routes!(crate::host_files::download),
+    },
+    Route {
+        method: "get",
+        path: "/download/restic/{file}",
+        access: Access::Public,
+        handler: || routes!(crate::host_files::download_restic),
+    },
+    Route {
+        method: "get",
         path: "/api/v1/openapi.json",
         access: Access::Public,
         handler: || routes!(crate::server::openapi),
@@ -823,6 +835,21 @@ pub const ROUTES: &[Route] = &[
         access: Access::Protected(Operation::AlertsWrite),
         handler: || {
             routes!(crate::alerts_api::put_rules)
+                .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
+        },
+    },
+    Route {
+        method: "get",
+        path: "/api/v1/host-installation",
+        access: Access::Protected(Operation::HostInstallationRead),
+        handler: || routes!(crate::host_installation::get_host_installation),
+    },
+    Route {
+        method: "put",
+        path: "/api/v1/host-installation",
+        access: Access::Protected(Operation::HostInstallationWrite),
+        handler: || {
+            routes!(crate::host_installation::put_host_installation)
                 .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
         },
     },

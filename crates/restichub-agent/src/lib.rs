@@ -26,6 +26,7 @@ pub mod preflight;
 pub mod program_repair;
 pub mod repository_roots;
 pub mod restic;
+pub mod restic_control_plane;
 pub mod restic_install;
 pub mod restic_release;
 pub mod restic_store;

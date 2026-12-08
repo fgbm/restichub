@@ -1,0 +1,291 @@
+name: Agent install smoke (AC-IN-07)
+
+# Installs the agent with the scripts that the control plane serves, on a runner that cannot reach
+# GitHub, and upgrades it (ADR-0057: AC-IN-07, AC-IN-08, AC-IN-09, AC-IN-10). The control plane
+# runs on the same runner. Windows uses Windows PowerShell 5.1, as Windows Server 2016 does.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - crates/restichub-agent/**
+      - crates/restichub-common/**
+      - crates/restichub-cp/src/host_files.rs
+      - crates/restichub-cp/src/agent_listener.rs
+      - Cargo.lock
+      - packaging/**
+      - scripts/install-smoke.sh
+      - scripts/install-smoke-proxy.mjs
+      - scripts/test-agent-install.sh
+      - .github/workflows/agent-install-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CP: https://localhost:8443
+  # The agent of the first installation and the agent of the upgrade.
+  OLD_REVISION: '0000001'
+  NEW_REVISION: '0000002'
+  IDENTITY_FILES: agent-key.pem agent-cert.pem ca-chain.pem identity.json signing-keys.json restic.json
+  BLOCKED_HOSTS: github.com api.github.com objects.githubusercontent.com release-assets.githubusercontent.com
+
+jobs:
+  linux:
+    name: Agent install smoke / Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CP_BIN: target/debug/restichub-cp
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: restichub
+          POSTGRES_PASSWORD: restichub
+          POSTGRES_DB: restichub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U restichub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
+      - name: Set the directories
+        run: |
+          echo "SMOKE_DIR=$RUNNER_TEMP/smoke" >> "$GITHUB_ENV"
+          echo "RESTICHUB_DOWNLOAD_DIR=$RUNNER_TEMP/download" >> "$GITHUB_ENV"
+      # The runner image makes /opt world-writable with a default ACL for the runner account.
+      - name: Make /opt a normal directory
+        run: |
+          sudo chmod 0755 /opt
+          sudo setfacl -b /opt
+      - name: The script alone (AC-IN-10)
+        run: sudo scripts/test-agent-install.sh sh bash
+      - name: Build the control plane and the two agents
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=0
+          for revision in "$NEW_REVISION" "$OLD_REVISION"; do
+            RESTICHUB_BUILD_VERSION="$revision" cargo build -p restichub-agent
+            mkdir -p "$RUNNER_TEMP/agent"
+            strip -o "$RUNNER_TEMP/agent/restichub-agent" target/debug/restichub-agent
+            packaging/assemble-agent-package.sh "$RUNNER_TEMP/agent/restichub-agent" linux amd64 "$revision" "$RUNNER_TEMP/packages"
+          done
+          cargo build -p restichub-cp
+      - name: Collect the files for the hosts
+        run: |
+          set -euo pipefail
+          packaging/fetch-restic.sh --release --output "$RESTICHUB_DOWNLOAD_DIR/restic"
+          cp packaging/agent-install.sh packaging/agent-install.ps1 "$RESTICHUB_DOWNLOAD_DIR/"
+          cp "$RUNNER_TEMP/packages/restichub-agent-$OLD_REVISION-linux-amd64.tar.gz" "$RESTICHUB_DOWNLOAD_DIR/restichub-agent-linux-amd64.tar.gz"
+      - name: Prepare the database
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: restichub
+          PGPASSWORD: restichub
+        run: scripts/install-smoke.sh db-prepare
+      - name: Start the control plane and create the token
+        run: |
+          scripts/install-smoke.sh cp-up
+          scripts/install-smoke.sh ca
+      - name: Block GitHub
+        run: for host in $BLOCKED_HOSTS; do echo "0.0.0.0 $host"; done | sudo tee -a /etc/hosts
+      - name: One command installs the agent and restic from the control plane (AC-IN-07)
+        run: |
+          set -euo pipefail
+          since="$(date -u +%s)"
+          curl -fsSL --cacert "$SMOKE_DIR/ca.pem" "$CP/download/agent-install.sh" |
+            sudo "CURL_CA_BUNDLE=$SMOKE_DIR/ca.pem" sh -s -- --url "$CP" --token "$(cat "$SMOKE_DIR/enrollment-token")" \
+              --ca-file "$SMOKE_DIR/ca.pem" --restic-source control-plane
+          test "$(systemctl is-active restichub-agent)" = active
+          scripts/install-smoke.sh connected "$since" 60 | tee "$RUNNER_TEMP/connected"
+          grep -q "+$OLD_REVISION" "$RUNNER_TEMP/connected"
+          . packaging/restic.env
+          signed="$(bzip2 -dc "$RESTICHUB_DOWNLOAD_DIR/restic/restic_${RESTIC_VERSION}_linux_amd64.bz2" | sha256sum | cut -d' ' -f1)"
+          test "$(sha256sum < /opt/restichub-agent/bin/restic | cut -d' ' -f1)" = "$signed"
+          test "$(sudo jq -r .source /etc/restichub-agent/restic.json)" = control-plane
+      - name: The same script upgrades the agent and keeps its identity (AC-IN-09)
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/packages/restichub-agent-$NEW_REVISION-linux-amd64.tar.gz" "$RESTICHUB_DOWNLOAD_DIR/restichub-agent-linux-amd64.tar.gz"
+          kill "$(cat "$SMOKE_DIR/cp.pid")"
+          while kill -0 "$(cat "$SMOKE_DIR/cp.pid")" 2>/dev/null; do sleep 1; done
+          scripts/install-smoke.sh cp-serve
+          sudo /opt/restichub-agent/bin/restichub-agent trust-server-scripts --enable
+          identity() {
+            for file in $IDENTITY_FILES ../restichub-agent-server-scripts; do sudo sha256sum "/etc/restichub-agent/$file"; done
+          }
+          before="$(identity)"
+          for run in 1 2; do
+            curl -fsSL --cacert "$SMOKE_DIR/ca.pem" "$CP/download/agent-install.sh" |
+              sudo "CURL_CA_BUNDLE=$SMOKE_DIR/ca.pem" sh -s -- --url "$CP"
+            test "$(systemctl is-active restichub-agent)" = active
+            # The time comes after the upgrade, so the old agent cannot answer.
+            scripts/install-smoke.sh connected "$(date -u +%s)" 90 | tee "$RUNNER_TEMP/connected"
+            grep -q "+$NEW_REVISION" "$RUNNER_TEMP/connected"
+            test "$(identity)" = "$before"
+            program="$(sha256sum /opt/restichub-agent/bin/*)"
+            [ "$run" = 1 ] || test "$program" = "$installed"
+            installed="$program"
+          done
+      - name: Diagnostics
+        if: failure()
+        run: |
+          sudo systemctl status restichub-agent --no-pager || true
+          sudo journalctl -u restichub-agent --no-pager | tail -50 || true
+          scripts/install-smoke.sh cp-logs | tail -80 || true
+
+  windows:
+    name: Agent install smoke / Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The scripts come from the web origin: Windows PowerShell 5.1 has no TLS 1.3, and the agent
+      # listener has no TLS 1.2.
+      CP: https://localhost:8444
+      CP_BIN: target/debug/restichub-cp.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
+      - name: Set the directories
+        run: |
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          echo "SMOKE_DIR=$temp/smoke" >> "$GITHUB_ENV"
+          echo "RESTICHUB_DOWNLOAD_DIR=$temp/download" >> "$GITHUB_ENV"
+      - name: Build the control plane and the two agents
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=0
+          for revision in "$NEW_REVISION" "$OLD_REVISION"; do
+            RESTICHUB_BUILD_VERSION="$revision" cargo build -p restichub-agent
+            packaging/assemble-agent-package.sh target/debug/restichub-agent.exe windows amd64 "$revision" "$(cygpath -m "$RUNNER_TEMP")/packages"
+          done
+          cargo build -p restichub-cp
+      - name: Collect the files for the hosts
+        run: |
+          set -euo pipefail
+          packaging/fetch-restic.sh --release --output "$RESTICHUB_DOWNLOAD_DIR/restic"
+          cp packaging/agent-install.sh packaging/agent-install.ps1 "$RESTICHUB_DOWNLOAD_DIR/"
+          cp "$RUNNER_TEMP/packages/restichub-agent-$OLD_REVISION-windows-amd64.zip" "$RESTICHUB_DOWNLOAD_DIR/restichub-agent-windows-amd64.zip"
+      # The runner holds PostgreSQL but no container engine.
+      - name: Start PostgreSQL
+        run: |
+          set -euo pipefail
+          pg_bin="$(find "/c/Program Files/PostgreSQL" -maxdepth 2 -name bin | sort -V | tail -n1)"
+          echo "$pg_bin" >> "$GITHUB_PATH"
+          export PATH="$pg_bin:$PATH"
+          pg_data="$(cygpath -w "$RUNNER_TEMP/pgdata")"
+          initdb -D "$pg_data" -U restichub -A trust -E UTF8
+          pg_ctl -D "$pg_data" -l "$RUNNER_TEMP/pg.log" -o "-p 5432 -c listen_addresses=127.0.0.1" -w start
+          createdb -h 127.0.0.1 -U restichub restichub
+      - name: Prepare the database
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: restichub
+        run: scripts/install-smoke.sh db-prepare
+      - name: Start the control plane and create the token
+        run: |
+          scripts/install-smoke.sh cp-up
+          OPENSSL="$(cygpath -u "$PROGRAMFILES")/Git/usr/bin/openssl.exe" scripts/install-smoke.sh proxy "${CP##*:}"
+      - name: Trust the control plane and block GitHub
+        shell: powershell
+        run: |
+          Import-Certificate -FilePath "$env:SMOKE_DIR/proxy-ca.pem" -CertStoreLocation Cert:\LocalMachine\Root
+          $lines = $env:BLOCKED_HOSTS.Split(' ') | ForEach-Object { "0.0.0.0 $_" }
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" $lines
+      - name: A run that cannot work leaves no service (AC-IN-10)
+        shell: powershell
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+          $text = (iwr -UseBasicParsing "$env:CP/download/agent-install.ps1").Content
+          $token = Get-Content "$env:SMOKE_DIR/enrollment-token"
+          function Assert-Refused($what, $expected, [scriptblock] $run) {
+            $message = ''
+            try { & $run | Out-Null } catch { $message = "$_" }
+            Write-Host "${what}: $message"
+            if ($message -notmatch $expected) { throw "${what}: the error is not '$expected'" }
+            if (Get-Service restichub-agent -ErrorAction SilentlyContinue) { throw "${what}: the service exists" }
+            if (Get-ChildItem $env:ProgramFiles -Filter 'ResticHub-install-*') { throw "${what}: a directory stays" }
+          }
+          $block = [scriptblock]::Create($text)
+          Assert-Refused 'no address' 'the address of the control plane' { & $block --token $token }
+          Assert-Refused 'no control plane' 'Cannot download' { & $block --url https://localhost:1 --token $token }
+          $processor = $env:PROCESSOR_ARCHITECTURE
+          $env:PROCESSOR_ARCHITECTURE = 'ARM64'
+          Assert-Refused 'ARM64' 'no agent for the processor' { & $block --url $env:CP --token $token }
+          $env:PROCESSOR_ARCHITECTURE = $processor
+          # A script that the network cut off does nothing.
+          for ($length = 1; $length -lt $text.Trim().Length - 6; $length += 61) {
+            Assert-Refused "cut at $length" '' { & ([scriptblock]::Create($text.Substring(0, $length))) --url $env:CP --token $token }
+          }
+          $global:LASTEXITCODE = 0
+      - name: One command installs the agent and restic from the control plane (AC-IN-08)
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw "PowerShell $($PSVersionTable.PSVersion)" }
+          $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+          $token = Get-Content "$env:SMOKE_DIR/enrollment-token"
+          [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; & ([scriptblock]::Create((iwr -UseBasicParsing "$env:CP/download/agent-install.ps1").Content)) --url $env:CP --token $token --ca-file "$env:SMOKE_DIR/proxy-ca.pem" --restic-source control-plane
+          if ((Get-Service restichub-agent).Status -ne 'Running') { throw 'not running' }
+          $connected = bash scripts/install-smoke.sh connected $since 60
+          $connected
+          if ("$connected" -notmatch "\+$env:OLD_REVISION") { throw 'the agent version is not the one of the control plane' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Get-Item "$env:RESTICHUB_DOWNLOAD_DIR/restic/restic_*_windows_amd64.zip").FullName)
+          $signed = (Get-FileHash -InputStream $zip.Entries[0].Open()).Hash
+          $zip.Dispose()
+          if ((Get-FileHash "$env:ProgramFiles\ResticHub\Agent\restic.exe").Hash -ne $signed) { throw 'restic differs from the release' }
+          $record = Get-Content "$env:ProgramData\ResticHub\Agent\restic.json" -Raw | ConvertFrom-Json
+          if ($record.source -ne 'control-plane') { throw "the source is $($record.source)" }
+          if (Get-ChildItem $env:ProgramFiles -Filter 'ResticHub-install-*') { throw 'a directory stays' }
+      - name: Offer the newer agent
+        run: |
+          set -euo pipefail
+          taskkill //F //IM restichub-cp.exe
+          cp "$RUNNER_TEMP/packages/restichub-agent-$NEW_REVISION-windows-amd64.zip" "$RESTICHUB_DOWNLOAD_DIR/restichub-agent-windows-amd64.zip"
+          scripts/install-smoke.sh cp-serve
+      - name: The same script upgrades the agent and keeps its identity (AC-IN-09)
+        shell: powershell
+        run: |
+          & "$env:ProgramFiles\ResticHub\Agent\restichub-agent.exe" trust-server-scripts --enable
+          if ($LASTEXITCODE -ne 0) { throw "trust-server-scripts exit code $LASTEXITCODE" }
+          $identity = { (($env:IDENTITY_FILES.Split(' ') + '..\Agent-server-scripts') | ForEach-Object { Get-FileHash "$env:ProgramData\ResticHub\Agent\$_" } | ForEach-Object { "$($_.Path) $($_.Hash)" }) -join "`n" }
+          $program = { (Get-ChildItem "$env:ProgramFiles\ResticHub\Agent" -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }) -join "`n" }
+          $before = & $identity
+          foreach ($run in 1, 2) {
+            [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; & ([scriptblock]::Create((iwr -UseBasicParsing "$env:CP/download/agent-install.ps1").Content)) --url $env:CP
+            if ((Get-Service restichub-agent).Status -ne 'Running') { throw 'not running' }
+            # The time comes after the upgrade, so the old agent cannot answer.
+            $connected = bash scripts/install-smoke.sh connected ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) 90
+            $connected
+            if ("$connected" -notmatch "\+$env:NEW_REVISION") { throw 'the agent version did not change' }
+            $after = & $identity
+            if ($after -ne $before) { throw "the identity changed:`n$before`n$after" }
+            if ($run -eq 1) { $installed = & $program }
+          }
+          if ((& $program) -ne $installed) { throw 'the second run changed the program files' }
+      - name: Diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Service restichub-agent -ErrorAction SilentlyContinue | Format-List *
+          foreach ($log in 'cp.log', 'proxy.log') { Get-Content (Join-Path $env:SMOKE_DIR $log) -Tail 80 -ErrorAction SilentlyContinue }
+          if (Get-WinEvent -ListLog ResticHub -ErrorAction SilentlyContinue) { Get-WinEvent -LogName ResticHub -MaxEvents 40 | Format-List TimeCreated, Message }

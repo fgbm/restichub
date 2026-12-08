@@ -123,13 +123,13 @@ services:
 
   agent-b:
     <<: *agent
-    image: ${BENCH_AGENT_IMAGE:-restichub-bench-agent}:${RESTIC_B:-0.19.1}
+    image: ${BENCH_AGENT_IMAGE:-restichub-bench-agent}:${RESTIC_B:-0.20.0}
     build:
       context: ../..
       network: ${BUILD_NETWORK:-default}
       dockerfile: bench/s1/Dockerfile.agent
       args:
-        RESTIC_VERSION: ${RESTIC_B:-0.19.1}
+        RESTIC_VERSION: ${RESTIC_B:-0.20.0}
     deploy:
       replicas: ${AGENTS_B:-10}
 

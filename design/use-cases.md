@@ -208,20 +208,22 @@ The sign-in screen asks for the username and the password only. The account is i
 - **Preconditions:** the person signs in as the Admin. A Windows or Linux host is ready.
 - **Main flow:**
   1. Open "Hosts" and click "Add host".
-  2. Enter the labels and click "Create token". The dialog "Add a host" shows the token and the install command one time.
+  2. Enter the labels and click "Show the command". The dialog shows one install command for Linux and one for Windows, one time.
   3. Copy the command. The token stays under "Pending registrations" until a host uses it.
-  4. On the host, unpack the agent package.
-  5. Run the command as root or Administrator, for example `restichub-agent register --url <control-plane-url> --token <token>`. A script can use `--token-file` or `--token-stdin`.
+  4. Run the command on the host as root or Administrator.
+  5. The command downloads the agent from the control plane and runs `register`. The agent downloads restic from the source of the organization.
   6. The agent generates its key pair and sends the certificate signing request and the token to the control plane.
   7. The control plane signs the certificate and returns it. The agent stores its identity in the protected configuration directory.
   8. The command installs and starts the service and waits for the connection.
 - **Expected result:** the host appears in the "Hosts" list with the status "Online". The pending registration disappears. The certificate holds the agent ID and the tenant ID. The audit log holds `enrollment_token_create` and `agent_enroll`.
 - **Alternative flows:**
+  - A host without internet access: the Admin turns on "Download restic from the control plane" in "Settings" → "Hosts" → "Agent installation" before step 1.
+  - The person installs by hand: the part "Install by hand" of the dialog gives the agent package and the `register` command. A script can use `--token-file` or `--token-stdin`.
   - A used, an expired or a revoked token is refused with a clear error. The Admin can click "Cancel" on a pending registration to revoke its token.
   - The 11th enrollment request from one address in one minute gives HTTP 429.
   - The Admin can click "Rename" in the menu "…" of a host to change its name.
-- **Requirements:** FR-ID-01, FR-ID-02, FR-ID-05, FR-IN-01, FR-IN-07, FR-IN-08.
-- **Acceptance criteria:** AC-ID-01, AC-ID-05, AC-IN-02, AC-IN-03.
+- **Requirements:** FR-ID-01, FR-ID-02, FR-ID-05, FR-IN-01, FR-IN-07, FR-IN-08, FR-IN-09, FR-IN-10, FR-IN-11.
+- **Acceptance criteria:** AC-ID-01, AC-ID-05, AC-IN-02, AC-IN-03, AC-IN-04, AC-IN-07, AC-IN-08, AC-IN-11.
 - **Status:** Ready on the stage. The epic #1 stays open for the other protocol work.
 
 ### UC-AGT-02: Revoke an agent
@@ -241,15 +243,16 @@ The sign-in screen asks for the username and the password only. The account is i
 - **Actor:** the host administrator.
 - **Preconditions:** the host is enrolled and the agent service runs. A newer agent package is available.
 - **Main flow:**
-  1. Unpack the new agent package in an empty directory.
-  2. Run `restichub-agent install-service` from the new package as root or Administrator. Do not run `register` again.
+  1. The Admin opens the host page and clicks "How to update" in the section "General".
+  2. Run the command on the host as root or Administrator. It downloads the agent from the control plane and runs `install-service`.
 - **Expected result:** the command stops the service, copies the new program, starts the service and waits for the connection. The agent connects with its old identity. The "Hosts" list shows the same host with the status "Online" and the new version in the second line of the row. The host keeps its agent ID, its certificate and its trust mode file. The next job of the host runs with the new files.
 - **Alternative flows:**
+  - The person upgrades by hand: unpack the new agent package in an empty directory and run `restichub-agent install-service` from it. Do not run `register` again.
   - A `restic` file that does not match the pinned hash stops the agent at start. The host stays offline and the service log gives the cause.
   - A job that the agent already ran does not run again after the start. The agent journal holds the job.
-- **Requirements:** FR-IN-07, FR-IN-08, FR-HK-01.
-- **Acceptance criteria:** AC-IN-01, AC-HK-02.
-- **Note:** the update is a manual step in the MVP. The automatic self-update (FR-AG-13) is planned for 1.0. No criterion covers the in-place update of the package as a whole. The listed criteria cover the package content and the checksum of the trust mode file.
+- **Requirements:** FR-IN-07, FR-IN-08, FR-IN-10, FR-HK-01.
+- **Acceptance criteria:** AC-IN-01, AC-IN-09, AC-HK-02.
+- **Note:** a person on the host starts the update. The automatic self-update (FR-AG-13) is planned for 1.0.
 - **Status:** Ready on the stage.
 
 ### UC-AGT-04: Set the parameter values of a host
@@ -648,9 +651,9 @@ The sign-in screen asks for the username and the password only. The account is i
 | UC-USR-01 | FR-TN-02, FR-AU-03 | AC-AU-02 | Ready on the stage |
 | UC-USR-02 | FR-TN-02 | AC-AU-02 | Ready on the stage |
 | UC-USR-03 | FR-TN-02, FR-AU-04 | AC-AU-08, AC-AU-09 | Ready on the stage |
-| UC-AGT-01 | FR-ID-01, FR-ID-02, FR-ID-05, FR-IN-01, FR-IN-07, FR-IN-08 | AC-ID-01, AC-ID-05, AC-IN-02, AC-IN-03 | Ready on the stage |
+| UC-AGT-01 | FR-ID-01, FR-ID-02, FR-ID-05, FR-IN-01, FR-IN-07, FR-IN-08, FR-IN-09, FR-IN-10, FR-IN-11 | AC-ID-01, AC-ID-05, AC-IN-02, AC-IN-03, AC-IN-04, AC-IN-07, AC-IN-08, AC-IN-11 | Ready on the stage |
 | UC-AGT-02 | FR-ID-04 | AC-ID-04 | Ready on the stage |
-| UC-AGT-03 | FR-IN-07, FR-IN-08, FR-HK-01 | AC-IN-01, AC-HK-02 | Ready on the stage |
+| UC-AGT-03 | FR-IN-07, FR-IN-08, FR-IN-10, FR-HK-01 | AC-IN-01, AC-IN-09, AC-HK-02 | Ready on the stage |
 | UC-AGT-04 | FR-PF-10, FR-PF-11, FR-PF-12 | AC-PF-07, AC-PF-10 | Blocked by #283 |
 | UC-RP-01 | FR-RP-03, FR-RP-05 | AC-RP-02 | Ready on the stage |
 | UC-RP-02 | FR-RP-01, FR-RP-02 | AC-RP-01 | Ready on the stage |

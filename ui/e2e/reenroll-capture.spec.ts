@@ -31,7 +31,7 @@ test('the host screens in Russian, light', async ({ page }) => {
 	await page.screenshot({ path: `${out}/hosts-waiting.png` });
 
 	await page.getByRole('button', { name: 'Добавить хост' }).click();
-	await page.getByRole('button', { name: /Создать токен/ }).click();
+	await page.getByRole('button', { name: /Показать команду/ }).click();
 	await expect(page.getByText('Хост зарегистрирован: ws-reception')).toBeVisible({
 		timeout: 40_000
 	});

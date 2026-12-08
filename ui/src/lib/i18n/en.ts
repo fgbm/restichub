@@ -99,6 +99,8 @@ export const en = {
 	'about.loadFailedHint': 'Check the connection to the control plane and try again.',
 	'settings.title': 'Settings',
 	'settings.sections': 'Settings sections',
+	'settings.group.hosts': 'Hosts',
+	'nav.agentInstallation': 'Agent installation',
 	'settings.group.access': 'Access',
 
 	// Common
@@ -485,11 +487,10 @@ export const en = {
 	'hosts.add': 'Add host',
 	'hosts.addFirst': 'Add the first host',
 	'hosts.addTitle': 'Add a host',
-	'hosts.addDescription':
-		'Create a one-time enrollment token. The registration command on the host uses it.',
+	'hosts.addDescription': 'ResticHub creates an install command with a one-time token.',
 	'hosts.emptyTitle': 'No hosts yet',
 	'hosts.emptyDescription':
-		'Enroll the first agent to start a backup. The registration command holds a one-time token.',
+		'Enroll the first agent to start a backup. The install command holds a one-time token.',
 	'hosts.hostname': 'Host name',
 	'hosts.host': 'Host',
 	'hosts.searchPlaceholder': 'Search by name or label',
@@ -522,10 +523,9 @@ export const en = {
 	'hosts.reregisterBody':
 		'This action creates a one-time token for the host "{name}". The host keeps its plans, repositories and labels. When the agent registers with the token, the old certificate stops working at once. Continue?',
 	'hosts.reregisterCreate': 'Create token',
-	'hosts.reregisterTokenTitle': 'Copy the re-registration token',
+	'hosts.reregisterTokenTitle': 'Register the host again',
 	'hosts.reregisterNote':
 		'The token works once and expires in one hour. Run the command on the computer of the host "{name}".',
-	'hosts.reregisterCommand': 'restichub-agent register --force --url {url} --token {token}',
 	'hosts.duplicate': 'Duplicate',
 	'hosts.duplicateTitle':
 		'Possible duplicate of {name}: another active host reported the same computer.',
@@ -546,13 +546,23 @@ export const en = {
 	'hosts.labels': 'Labels',
 	'hosts.labelsPlaceholder': 'Add a label and press Enter',
 	'hosts.labelInvalid': 'Use only the letters a-z, the digits 0-9 and the hyphen.',
-	'hosts.createToken': 'Create token',
-	'hosts.tokenTitle': 'Copy the enrollment token',
-	'hosts.tokenValue': 'Enrollment token',
+	'hosts.createToken': 'Show the command',
+	'hosts.installTitle': 'Install the agent on the host',
+	'hosts.commandOnce': 'This command appears one time only',
 	'hosts.tokenCreated': 'The enrollment token is created.',
-	'hosts.tokenNote': 'The token works once and expires in one hour.',
-	'hosts.installCommand': 'Install command',
-	'hosts.installPlaceholder': 'restichub-agent register --url {url} --token {token}',
+	'hosts.tokenNote': 'Its token works once and expires in one hour.',
+	'hosts.howToUpdate': 'How to update',
+	'hosts.updateTitle': 'Update the agent on the host',
+	'hosts.updateBody':
+		'The command installs the agent {version}. The host keeps its registration, plans and labels.',
+	'install.os': 'Operating system',
+	'install.linux': 'Linux',
+	'install.windows': 'Windows',
+	'install.run.linux': 'Run it on the host in a terminal.',
+	'install.run.windows': 'Run it on the host in PowerShell as an administrator.',
+	'install.byHand': 'Install by hand',
+	'install.package': 'Download and unpack the package:',
+	'install.packageRun': 'Then run in its folder:',
 	'hosts.pending.title': 'Pending registrations',
 	'hosts.pending.subtitle': 'Enrollment tokens that wait for a host.',
 	'hosts.pending.meta': 'Created by {name} · {created} · expires {expires}',
@@ -1565,6 +1575,15 @@ export const en = {
 	'alerts.cond.job_failed': 'The {what} job failed ({code}).',
 
 	// Alert rules (FR-MN-03)
+	'hostInstallation.title': 'Agent installation',
+	'hostInstallation.description': 'Where the hosts download restic.',
+	'hostInstallation.fromControlPlane': 'Download restic from the control plane',
+	'hostInstallation.fromControlPlaneHelp':
+		'For hosts without internet access. If it is off, the hosts download restic from GitHub.',
+	'hostInstallation.note':
+		'The setting changes the install and update commands that ResticHub shows.',
+	'hostInstallation.saved': 'The setting is saved.',
+
 	'rules.title': 'Alert rules',
 	'rules.description': 'Choose which conditions raise an alert and send a message.',
 	'rules.save': 'Save rules',
@@ -1644,6 +1663,7 @@ export const en = {
 	'audit.action.channel_update': 'Update channel',
 	'audit.action.channel_delete': 'Delete channel',
 	'audit.action.alert_rule_update': 'Update alert rules',
+	'audit.action.host_installation_update': 'Update the agent installation',
 	'audit.action.alert_sent': 'Send alert message',
 
 	// Validation reasons

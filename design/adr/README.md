@@ -43,7 +43,7 @@ To write a new record, copy [0000-template.md](0000-template.md) and use the nex
 | [0035](0035-restore-and-snapshot-browsing.md) | Restore and snapshot browsing | accepted |
 | [0036](0036-alerts-and-notification-channels.md) | Alerts, notification channels and the recovery point objective | accepted, the closing of a one-time job alert amended by ADR-0050, the reconnect grace of the absence tests amended by ADR-0052 |
 | [0037](0037-server-scripts-on-trusted-hosts.md) | Server scripts on trusted hosts | accepted |
-| [0038](0038-agent-downloads-restic.md) | The agent downloads restic | accepted |
+| [0038](0038-agent-downloads-restic.md) | The agent downloads restic | accepted, the section "Source" changed by ADR-0057 |
 | [0039](0039-stall-watchdog-instead-of-job-time-limit.md) | A stall watchdog instead of a fixed job time limit | accepted, the grace for a fresh job superseded by ADR-0043, the rule of progress of a backup and a restore refined by ADR-0051 |
 | [0040](0040-remove-allow-list-hooks.md) | Remove the allow-list hooks | accepted |
 | [0041](0041-re-registration-and-duplicate-detection.md) | Re-registration that keeps the agent ID, and duplicate detection | accepted |
@@ -62,3 +62,4 @@ To write a new record, copy [0000-template.md](0000-template.md) and use the nex
 | [0054](0054-about-restichub-endpoint.md) | The About ResticHub endpoint and its role boundary | accepted, decision 5 superseded by ADR-0055 (the environment of the server and the disclosure of the answer) |
 | [0055](0055-about-environment.md) | The environment of the server in the About ResticHub answer | accepted, supersedes decision 5 of ADR-0054 |
 | [0056](0056-install-from-a-release-archive.md) | The control plane installs from a release archive with one script | accepted |
+| [0057](0057-control-plane-serves-the-agent-and-restic.md) | The control plane serves the agent and restic to the hosts | accepted, changes the section "Source" of ADR-0038 |

@@ -62,8 +62,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
 		await page.getByRole('button', { name: 'Add host' }).click();
 		await page.locator('#host-labels').fill('web');
-		await page.getByRole('button', { name: 'Create token' }).click();
-		await page.locator('.copy-field').first().waitFor();
+		await page.getByRole('button', { name: 'Show the command' }).click();
+		await page.locator('.command:visible').waitFor();
 		await shot(page, 'add-host-dialog', scheme);
 		await page.keyboard.press('Escape');
 
