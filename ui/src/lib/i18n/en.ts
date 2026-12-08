@@ -1341,7 +1341,7 @@ export const en = {
 	'error.busy': 'The control plane is busy. Wait a few seconds and try again.',
 	'error.service_unavailable': 'The control plane is not ready. Wait and try again.',
 	'error.agent_recently_online':
-		'The old host was online a short time ago. Stop its agent, wait a minute and try again.',
+		'The old host was online a short time ago. Stop its agent, wait 5 minutes and try again.',
 	'error.field': 'Correct this field.',
 
 	// Restore (FR-RS-01 to FR-RS-04)

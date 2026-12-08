@@ -37,6 +37,9 @@ pub(crate) use agent_columns;
 
 /// Joins the oldest other active host of the tenant with the same machine hash. Both records of a
 /// pair get the join, so both show the warning (FR-ID-11).
+///
+/// A computer has one identity, so its older record is silent once the newer one enrolls. An older
+/// record that is alive, or that was alive after that, is another computer: a clone (ADR-0058).
 macro_rules! duplicate_join {
     () => {
         "LEFT JOIN LATERAL ( \
@@ -44,6 +47,11 @@ macro_rules! duplicate_join {
              WHERE a.machine_id_hash IS NOT NULL AND a.status = 'active' \
                AND o.tenant_id = a.tenant_id AND o.machine_id_hash = a.machine_id_hash \
                AND o.id <> a.id AND o.status = 'active' \
+               AND CASE WHEN o.created_at < a.created_at \
+                   THEN COALESCE(o.last_seen_at <= LEAST(a.created_at + interval '5 minutes', \
+                                                         now() - interval '5 minutes'), true) \
+                   ELSE COALESCE(a.last_seen_at <= LEAST(o.created_at + interval '5 minutes', \
+                                                         now() - interval '5 minutes'), true) END \
              ORDER BY o.created_at, o.id LIMIT 1) d ON true"
     };
 }
@@ -96,11 +104,11 @@ pub struct Agent {
     /// The protocol version of the last `AgentHello` (FR-PR-09).
     pub protocol_version_major: Option<u32>,
     pub protocol_version_minor: Option<u32>,
-    /// Another active host of the tenant that reported the same machine identifier.
+    /// Another active host of the tenant that can be a record of the same computer (ADR-0058).
     pub possible_duplicate_of: Option<DuplicateOf>,
 }
 
-/// Matched by the machine identifier hash within the tenant.
+/// Matched by the machine identifier hash and the last contact within the tenant.
 #[derive(Debug, Clone)]
 pub struct DuplicateOf {
     pub id: AgentId,
@@ -414,9 +422,10 @@ pub enum ReplaceOutcome {
 /// values of the old agent to the new one, then revokes the old agent (FR-ID-11, FR-PF-10).
 ///
 /// The caller runs it in one transaction. The pair qualifies when both rows are active, differ,
-/// carry the same machine hash, and the new row was created after the old row. The old row must have
-/// been silent for `online_window`. The checks live in the statement, so a request cannot move data
-/// between unrelated hosts or in the wrong direction.
+/// carry the same machine hash, and the new row was created after the old row. A contact of the old
+/// row after that proves two computers, so the pair does not qualify (ADR-0058). The old row must
+/// have been silent for `online_window`. The checks live in the statement, so a request cannot move
+/// data between unrelated hosts or in the wrong direction.
 pub async fn replace(
     tx: &mut TenantTx<'_>,
     new: AgentId,
@@ -441,6 +450,7 @@ pub async fn replace(
            AND n.status = 'active' AND o.status = 'active' \
            AND n.machine_id_hash IS NOT NULL AND n.machine_id_hash = o.machine_id_hash \
            AND n.created_at > o.created_at \
+           AND COALESCE(o.last_seen_at <= n.created_at + interval '5 minutes', true) \
          FOR UPDATE OF n, o",
     )
     .bind(new)
