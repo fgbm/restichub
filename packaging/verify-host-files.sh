@@ -31,6 +31,8 @@ docker pull --quiet --platform "$platform" "$image" >/dev/null
 container="$(docker create --platform "$platform" "$image")"
 docker cp --quiet "$container:/usr/share/restichub/download" "$work/files"
 docker rm "$container" >/dev/null
+# The overlay2 image store keeps one platform for each digest and refuses the next one.
+docker image rm "$image" >/dev/null
 
 archives=(
   "restic_${RESTIC_VERSION}_linux_amd64.bz2"
