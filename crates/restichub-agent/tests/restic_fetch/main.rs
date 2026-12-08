@@ -2,6 +2,8 @@
 
 #![allow(clippy::expect_used)]
 
+#[cfg(unix)]
+mod control_plane;
 mod http;
 #[cfg(unix)]
 mod install;

@@ -219,7 +219,11 @@ mod tests {
             sha256: hex(&Sha256::digest(b"restic bytes")),
         };
         layout
-            .install(&release, &|_| Ok("0.19.1".to_owned()))
+            .install(
+                &release,
+                &|_| Ok("0.19.1".to_owned()),
+                crate::restic_release::ResticSource::default(),
+            )
             .expect("install");
         let restic = ResticBinary::installed(&layout).expect("installed");
         restic.verify().expect("the installed binary matches");

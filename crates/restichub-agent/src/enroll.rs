@@ -92,12 +92,8 @@ impl Client {
     pub fn new(ca_file: Option<&Path>) -> Result<Self> {
         // A single crypto provider keeps `ClientConfig::builder` deterministic.
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let roots = match ca_file {
-            Some(path) => roots_from_file(path)?,
-            None => system_roots()?,
-        };
         let tls = ClientConfig::builder()
-            .with_root_certificates(roots)
+            .with_root_certificates(trusted_roots(ca_file)?)
             .with_no_client_auth();
         Ok(Self { tls: Arc::new(tls) })
     }
@@ -340,6 +336,14 @@ fn retry_suffix(retry_after: Option<u64>) -> String {
     }
 }
 
+/// The CA in the PEM file replaces the system roots.
+pub(crate) fn trusted_roots(ca_file: Option<&Path>) -> Result<RootCertStore> {
+    match ca_file {
+        Some(path) => roots_from_file(path),
+        None => system_roots(),
+    }
+}
+
 fn roots_from_file(path: &Path) -> Result<RootCertStore> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("cannot read the CA file {}", path.display()))?;
@@ -369,14 +373,14 @@ pub(crate) fn system_roots() -> Result<RootCertStore> {
     Ok(roots)
 }
 
-struct Origin {
+pub(crate) struct Origin {
     host: String,
     port: u16,
     authority: String,
 }
 
 impl Origin {
-    fn parse(url: &str) -> Result<Self> {
+    pub(crate) fn parse(url: &str) -> Result<Self> {
         let rest = url
             .strip_prefix("https://")
             .context("the URL must start with `https://`")?;
@@ -390,6 +394,10 @@ impl Origin {
             port,
             authority: authority.to_owned(),
         })
+    }
+
+    pub(crate) fn authority(&self) -> &str {
+        &self.authority
     }
 }
 
