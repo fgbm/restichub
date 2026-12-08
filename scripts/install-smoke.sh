@@ -6,6 +6,7 @@
 #   install-smoke.sh cp-up        start the control plane, create the administrator and the token
 #   install-smoke.sh cp-serve     start the control plane again after a stop, on the same database
 #   install-smoke.sh ca           write the installation CA that the listener presents
+#   install-smoke.sh proxy PORT   start a reverse proxy with TLS for the web listener, write its CA
 #   install-smoke.sh token FILE   write a new enrollment token to FILE
 #   install-smoke.sh connected    wait until the control plane lists the agent as connected
 #   install-smoke.sh canary-jobs  run ten jobs on three repositories whose passwords are canaries
@@ -116,6 +117,30 @@ ca() {
 	else
 		cp "$smoke_dir/chain-1.pem" "$smoke_dir/ca.pem"
 	fi
+}
+
+# Windows PowerShell 5.1 has no TLS 1.3, and the agent listener has no TLS 1.2 (AC-IN-08).
+proxy() {
+	local openssl_bin="${OPENSSL:-openssl}" port="${1:?the port}" root
+	local new_key=(-newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2)
+	root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+	# Git Bash would convert the subject to a Windows path.
+	export MSYS_NO_PATHCONV=1
+	"$openssl_bin" req -x509 "${new_key[@]}" -subj "/CN=ResticHub smoke proxy CA" \
+		-keyout "$smoke_dir/proxy-ca.key" -out "$smoke_dir/proxy-ca.pem"
+	"$openssl_bin" req -x509 "${new_key[@]}" -subj "/CN=$listener_host" \
+		-CA "$smoke_dir/proxy-ca.pem" -CAkey "$smoke_dir/proxy-ca.key" \
+		-addext "subjectAltName=DNS:$listener_host" -addext "basicConstraints=critical,CA:FALSE" \
+		-keyout "$smoke_dir/proxy.key" -out "$smoke_dir/proxy.pem"
+	unset MSYS_NO_PATHCONV
+	node "$root/install-smoke-proxy.mjs" "$port" "$smoke_dir/proxy.key" "$smoke_dir/proxy.pem" \
+		>"$smoke_dir/proxy.log" 2>&1 &
+	for _ in $(seq 1 30); do
+		if curl -fsSk --tls-max 1.2 "https://127.0.0.1:$port/readyz" >/dev/null 2>&1; then return 0; fi
+		sleep 1
+	done
+	cat "$smoke_dir/proxy.log" >&2
+	return 1
 }
 
 agent_json() {
@@ -301,6 +326,7 @@ db-prepare) db_prepare ;;
 cp-up) cp_up ;;
 cp-serve) cp_serve ;;
 ca) ca ;;
+proxy) shift; proxy "$@" ;;
 token) shift; token "$@" ;;
 connected) shift; connected "$@" ;;
 canary-jobs) shift; canary_jobs "$@" ;;

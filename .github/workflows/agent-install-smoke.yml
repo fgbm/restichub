@@ -16,6 +16,7 @@ on:
       - Cargo.lock
       - packaging/**
       - scripts/install-smoke.sh
+      - scripts/install-smoke-proxy.mjs
       - scripts/test-agent-install.sh
       - .github/workflows/agent-install-smoke.yml
   workflow_dispatch:
@@ -155,6 +156,9 @@ jobs:
       run:
         shell: bash
     env:
+      # The scripts come from the web origin: Windows PowerShell 5.1 has no TLS 1.3, and the agent
+      # listener has no TLS 1.2.
+      CP: https://localhost:8444
       CP_BIN: target/debug/restichub-cp.exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -200,13 +204,11 @@ jobs:
       - name: Start the control plane and create the token
         run: |
           scripts/install-smoke.sh cp-up
-          OPENSSL="$(cygpath -u "$PROGRAMFILES")/Git/usr/bin/openssl.exe" scripts/install-smoke.sh ca
+          OPENSSL="$(cygpath -u "$PROGRAMFILES")/Git/usr/bin/openssl.exe" scripts/install-smoke.sh proxy "${CP##*:}"
       - name: Trust the control plane and block GitHub
         shell: powershell
         run: |
-          foreach ($file in Get-ChildItem "$env:SMOKE_DIR/chain-*.pem" | Where-Object Name -ne 'chain-1.pem') {
-            Import-Certificate -FilePath $file.FullName -CertStoreLocation Cert:\LocalMachine\Root
-          }
+          Import-Certificate -FilePath "$env:SMOKE_DIR/proxy-ca.pem" -CertStoreLocation Cert:\LocalMachine\Root
           $lines = $env:BLOCKED_HOSTS.Split(' ') | ForEach-Object { "0.0.0.0 $_" }
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" $lines
       - name: A run that cannot work leaves no service (AC-IN-10)
@@ -241,7 +243,7 @@ jobs:
           if ($PSVersionTable.PSVersion.Major -ne 5) { throw "PowerShell $($PSVersionTable.PSVersion)" }
           $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
           $token = Get-Content "$env:SMOKE_DIR/enrollment-token"
-          [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; & ([scriptblock]::Create((iwr -UseBasicParsing "$env:CP/download/agent-install.ps1").Content)) --url $env:CP --token $token --ca-file "$env:SMOKE_DIR/ca.pem" --restic-source control-plane
+          [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; & ([scriptblock]::Create((iwr -UseBasicParsing "$env:CP/download/agent-install.ps1").Content)) --url $env:CP --token $token --ca-file "$env:SMOKE_DIR/proxy-ca.pem" --restic-source control-plane
           if ((Get-Service restichub-agent).Status -ne 'Running') { throw 'not running' }
           $connected = bash scripts/install-smoke.sh connected $since 60
           $connected
@@ -285,5 +287,5 @@ jobs:
         shell: pwsh
         run: |
           Get-Service restichub-agent -ErrorAction SilentlyContinue | Format-List *
-          Get-WinEvent -FilterHashtable @{LogName='ResticHub'} -MaxEvents 40 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
-          Get-Content (Join-Path $env:SMOKE_DIR 'cp.log') -Tail 80 -ErrorAction SilentlyContinue
+          foreach ($log in 'cp.log', 'proxy.log') { Get-Content (Join-Path $env:SMOKE_DIR $log) -Tail 80 -ErrorAction SilentlyContinue }
+          if (Get-WinEvent -ListLog ResticHub -ErrorAction SilentlyContinue) { Get-WinEvent -LogName ResticHub -MaxEvents 40 | Format-List TimeCreated, Message }
