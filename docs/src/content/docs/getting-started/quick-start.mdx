@@ -47,17 +47,14 @@ The time budget does not include these preparations:
 
    Result: you sign in as the administrator. See [The first administrator](/restichub/getting-started/install-control-plane/#the-first-administrator).
 
-5. **Enroll the host (5 min).** On the host, run these commands as `root`. Copy the last command from the dialog "Add a host" ("Hosts" → "Add host" → "Create token"):
+5. **Enroll the host (5 min).** Select "Hosts" → "Add host" → "Show the command". Copy the command and run it on the host:
 
    ```sh
-   VERSION=<version>
-   curl -fsSLO "https://github.com/fgbm/restichub/releases/download/v${VERSION}/restichub-agent-${VERSION}-linux-amd64.tar.gz"
-   tar -xzf "restichub-agent-${VERSION}-linux-amd64.tar.gz"
-   sudo ./restichub-agent register --url https://restichub.example.com --token <token>
+   curl -fsSL https://restichub.example.com/download/agent-install.sh | sudo sh -s -- --url https://restichub.example.com --token <token> --restic-source github
    ```
 
 
-   <Screen name="hosts-add-command" alt="The dialog Add a host with the token and the register command" />
+   <Screen name="hosts-add-command" alt="The dialog Add a host with the tabs Linux and Windows and the install command" />
 
    Result: the host has the status "Online" on the screen "Hosts". The agent downloads restic itself. See [Register an agent](/restichub/getting-started/add-a-host/).
 

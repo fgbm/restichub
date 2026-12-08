@@ -27,7 +27,7 @@ A `status` output looks like this:
 agent id:            0192f1e0-0000-7000-8000-000000000001
 organization:        0192f1e0-0000-7000-8000-000000000002
 certificate expires: 2026-12-01 10:00:00.0 +00:00:00
-restic:              restic 0.19.1 (/opt/restichub-agent/bin/restic)
+restic:              restic 0.20.0 (/opt/restichub-agent/bin/restic)
 service:             installed, running, start type automatic
 control plane:       https://<control-plane>:8443
 connection:          connected
@@ -40,7 +40,7 @@ All commands of the agent:
 | --- | --- |
 | `register` | Enroll the host, install the files, download restic, install and start the service, and wait for the connection. |
 | `install-service` | Install and start the service for an existing identity. Download restic if it is absent. |
-| `restic update` | Download the latest restic and replace the installed one. |
+| `restic update` | Download restic from the source of the host and replace the installed one (see [The source of restic](/restichub/reference/agent-packages/#the-source-of-restic)). |
 | `uninstall-service` | Stop and remove the service. |
 | `status` | Print the state of the agent. |
 | `trust-server-scripts --enable` or `--disable` | Turn the local trust mode for [server scripts](/restichub/guides/scripts/) on or off. Run it as `root` or Administrator. The new state applies to the next job. The command restarts an idle service, so that the control plane sees the new state. It does not restart a service with a job in progress. Use `--no-restart` to skip the restart. |
@@ -86,6 +86,10 @@ The token never reaches a file and never reaches a log.
 ## Upgrade the agent
 
 To upgrade an agent, you do not register the host again. The identity stays.
+
+Run the command that "How to update" shows on the host page (see [Upgrade an agent](/restichub/guides/upgrade/#upgrade-an-agent)). The command downloads the agent from the control plane and runs `install-service`.
+
+To upgrade by hand:
 
 1. Download the new agent package on the host and unpack it in an empty folder.
 2. Run `install-service` from the unpacked package. Use an elevated PowerShell on Windows and `sudo` on Linux.
@@ -142,7 +146,7 @@ The exit code is 0 on success and 1 on an error. The exit code is 78 when the se
 | `an agent identity already exists in ...; pass --force to register again` | The host holds an identity. | Create a token with "Re-register" on the host record, and run `register --force` (see [Enroll a host again](/restichub/guides/agent-certificates/)). |
 | `run this command as an administrator ... or as root` | You did not run the command as `root` or Administrator. | Run it with `sudo`, or in an elevated PowerShell. |
 | The error names a clock difference | The clock of the host differs by more than 5 minutes. | Fix the clock (see [The host clock](/restichub/getting-started/add-a-host/#the-host-clock)). The token stays unused. |
-| The error says that restic cannot be downloaded | The host cannot reach GitHub. | Use a proxy or the offline files (see [The restic binary](/restichub/reference/agent-packages/#the-restic-binary)). The token stays unused. |
+| The error says that restic cannot be downloaded | The host cannot reach the source of restic, GitHub or the control plane. | Use a proxy, the other source or the offline files (see [The restic binary](/restichub/reference/agent-packages/#the-restic-binary)). The token stays unused. |
 | The control plane refuses the token | The token is used, expired or cancelled. | Create a new token with "Add host". |
 | `register first: restichub-agent register ...` | `install-service` found no valid identity. | Run `register` with a new token. |
 | `service: installed, not running` | The service stopped at the start. | On Linux read `journalctl -u restichub-agent`. On Windows read the `ResticHub` event log and the files in `%ProgramData%\ResticHub\Agent-logs` (see [Agent logs](/restichub/reference/agent-logs/)). Fix the cause and run `install-service`. |

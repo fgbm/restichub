@@ -47,6 +47,14 @@ A token enrolls one host one time. Get a new token for each host. Give the token
 4. Run `register --url https://backup.example.com --token-stdin` from the folder of the package, as `root` or Administrator.
 5. Give the token on the standard input of the command.
 
+Instead of steps 1 to 4, a Linux host can run the install script of the control plane with a token file:
+
+```sh
+curl -fsSL https://backup.example.com/download/agent-install.sh | sh -s -- --url https://backup.example.com --token-file /root/restichub-token
+```
+
+The script trusts the control plane and does not verify the release (see [Add a host](/restichub/getting-started/add-a-host/#install-the-agent)).
+
 Use `--token-stdin` or `--token-file PATH` in a script. Do not use `--token`, because other accounts can read the process arguments.
 
 The command does these steps:

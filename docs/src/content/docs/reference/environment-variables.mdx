@@ -18,6 +18,7 @@ Set the variables in the environment of the control plane process. For the Docke
 | `RESTICHUB_LOG_FORMAT` | `text` | The format of the log: `text` or `json`. |
 | `RESTICHUB_LOG_LEVEL` | `info` | The log level, for example `info` or `debug`. |
 | `RESTICHUB_TRUSTED_PROXIES` | none | The networks of the reverse proxies, in CIDR form, separated with commas. The control plane trusts the header `X-Forwarded-For` from these networks only. See [Agent enrollment rate limit](/restichub/operations/enrollment-rate-limit/). |
+| `RESTICHUB_DOWNLOAD_DIR` | none | The directory of the files that a host downloads (see [The files on the control plane](/restichub/reference/agent-packages/#the-files-on-the-control-plane)). The control plane image sets it. Without it the control plane serves no files. |
 | `RESTICHUB_TENANCY_MODE` | `single` | `single` or `multi`. |
 | `RESTICHUB_TENANCY_DEFAULT_TENANT` | `default` | The name of the organization that the single mode uses. |
 | `RESTICHUB_LOG_RETENTION_DAYS` | `30` | The number of days that the control plane keeps the text of job logs. The smallest value is 1. The largest value is 36500. See [Jobs](/restichub/concepts/job-lifecycle/#log-retention). |
