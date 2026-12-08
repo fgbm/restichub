@@ -1,6 +1,6 @@
 # ADR-0038: The agent downloads restic
 
-- Status: accepted
+- Status: accepted, the section "Source" changed by ADR-0057 (the control plane is the second source)
 - Date: 2026-10-15
 - Requirements: FR-AG-11, FR-IN-07, FR-IN-08, NFR-CMP-03, NFR-SEC-06
 - Supersedes: the bundling part of ADR-0031
