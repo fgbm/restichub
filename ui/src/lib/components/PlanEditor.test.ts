@@ -5,7 +5,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '#lib/api/index.ts';
+import { ApiError, type ApiProblem } from '#lib/api/index.ts';
 import { setLocale } from '#lib/i18n/index.ts';
 
 afterEach(() => setLocale('en'));
@@ -600,6 +600,47 @@ describe('the plan page', () => {
 		expect(await screen.findByText('The format is not valid.')).toBeInTheDocument();
 		expect(input('#plan-cron')).toBeVisible();
 		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
+	async function refuse(problem: { code: string; status: number } & Partial<ApiProblem>) {
+		const user = userEvent.setup();
+		mocks.updatePlan.mockRejectedValue(new ApiError({ title: 'Bad Request', ...problem }));
+		render(PlanEditor, { planId: 'pl_1' });
+		await screen.findByRole('heading', { level: 1, name: 'nightly-web' });
+		await user.type(input('#plan-name'), '-2');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+	}
+
+	it('fr_sc_01 shows a refusal that names no field', async () => {
+		await refuse({ status: 409, code: 'conflict' });
+		expect(await screen.findByText(/^The record already exists/)).toBeInTheDocument();
+	});
+
+	it('fr_pf_05 says that the profile does not fit the host', async () => {
+		await refuse({
+			status: 400,
+			code: 'invalid_argument',
+			field: 'options.use_fs_snapshot',
+			reason: 'unsupported'
+		});
+		expect(
+			await screen.findByText(
+				'The profile does not fit the host. Backup options: The target host does not support this setting.'
+			)
+		).toBeInTheDocument();
+	});
+
+	it('ac_pf_06 names the parameter that the control plane misses', async () => {
+		await refuse({
+			status: 400,
+			code: 'invalid_argument',
+			field: 'parameter_values',
+			reason: 'parameter_missing',
+			parameters: ['pg_host']
+		});
+		expect(
+			await screen.findByText('The plan cannot be saved: the parameter pg_host has no value.')
+		).toBeInTheDocument();
 	});
 
 	it('fr_sc_01 previews the next runs of the form schedule with UTC in the tooltip', async () => {

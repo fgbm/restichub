@@ -769,6 +769,13 @@ export const en = {
 	'profiles.previewEnvironment': 'Environment',
 	'profiles.previewMaintenance': 'Maintenance',
 	'profiles.warningsTitle': 'The profile is saved with warnings.',
+	'profiles.planWarningsTitle': 'The profile is saved, but the jobs of these plans fail.',
+	'profiles.mismatch.noPaths': 'The profile has no paths for the system of the host.',
+	'profiles.warning.noPaths':
+		'The profile has no paths for {os}. The backup fails on a host with {os}.',
+	'profiles.warning.vss': 'VSS is not available on {os}. The backup fails on a host with {os}.',
+	'profiles.warning.label':
+		'The section "{section}" uses a host label. The job fails on a host that does not have this label.',
 	'profiles.created': 'The profile is created.',
 	'profiles.updated': 'The profile is updated.',
 	'profiles.deleted': 'The profile is deleted.',
@@ -1117,6 +1124,7 @@ export const en = {
 	'pl.danger.deleteSecret': 'Only an Admin deletes a plan that sets a secret value.',
 	'plans.moreActions': 'More actions for {name}',
 	'pl.newTitle': 'New plan',
+	'pl.mismatch': 'The profile does not fit the host. {reason}',
 	'pl.notFound': 'The plan does not exist.',
 	'pl.section.basics': 'Basics',
 	'pl.section.source': 'What to back up',

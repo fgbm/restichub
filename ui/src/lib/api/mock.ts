@@ -1516,9 +1516,10 @@ export class MockApiService {
 		if (missing.length === 0) return;
 		throw new ApiError({
 			status: 400,
-			code: 'parameter_missing',
+			code: 'invalid_argument',
 			title: 'Bad Request',
-			field: 'parameters',
+			field: 'parameter_values',
+			reason: 'parameter_missing',
 			parameters: missing
 		});
 	}
@@ -1527,9 +1528,10 @@ export class MockApiService {
 	private plansRefusal(plans: Plan[], names: string[] = []): ApiError {
 		return new ApiError({
 			status: 400,
-			code: 'parameter_missing_in_plans',
+			code: 'invalid_argument',
 			title: 'Bad Request',
 			field: 'parameters',
+			reason: 'parameter_missing_in_plans',
 			parameters: names,
 			blockers: {
 				items: plans.map((plan) => ({ kind: 'plan', id: plan.id, name: plan.name })),

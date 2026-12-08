@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError, fieldError, service } from '#lib/api/index.ts';
+	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
 	import type {
 		ApiProblem,
 		HookPhase,
@@ -129,6 +129,12 @@
 		void goto(target);
 	}
 
+	function sectionTitle(field: string): string {
+		return t(
+			field.startsWith('scripts') ? 'jobTemplates.scripts' : 'scriptTemplates.section.basics'
+		);
+	}
+
 	async function save(): Promise<void> {
 		if (readonly) return;
 		saving = true;
@@ -147,7 +153,7 @@
 			toList();
 		} catch (problem) {
 			formProblem = problemOf(problem);
-			formError = formProblem?.field ? null : messageOf(problem);
+			formError = formProblem ? saveError(formProblem, sectionTitle) : messageOf(problem);
 		} finally {
 			saving = false;
 		}
@@ -265,9 +271,7 @@
 {/snippet}
 
 <RecordPage
-	title={templateId
-		? name || (existing ? templateName(existing, 'job') : '')
-		: t('jobTemplates.newTitle')}
+	title={existing ? templateName(existing, 'job') : templateId ? '' : t('jobTemplates.newTitle')}
 	description={t('jobTemplates.description')}
 	{loading}
 	error={loadError}

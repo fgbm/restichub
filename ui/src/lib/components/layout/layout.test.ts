@@ -161,6 +161,38 @@ describe('RecordPage', () => {
 	});
 });
 
+describe('RecordPage notices of a save', () => {
+	const reveal = vi.fn();
+
+	beforeEach(() => {
+		reveal.mockReset();
+		Element.prototype.scrollIntoView = reveal;
+	});
+
+	async function finishSave(markup?: string) {
+		const props = {
+			title: 'db-profile',
+			banners: markup === undefined ? undefined : html(markup),
+			children: html('<section>Basics</section>')
+		};
+		const save = { dirty: true, oncancel: vi.fn() };
+		const { rerender } = render(RecordPage, { props: { ...props, save } });
+		await rerender({ save: { ...save, saving: true } });
+		expect(reveal).not.toHaveBeenCalled();
+		await rerender({ save: { ...save, saving: false } });
+	}
+
+	it('scrolls to the notice of a save that keeps the page', async () => {
+		await finishSave('<p>The record already exists.</p>');
+		expect(reveal).toHaveBeenCalledOnce();
+	});
+
+	it('stays in place after a save without a notice', async () => {
+		await finishSave();
+		expect(reveal).not.toHaveBeenCalled();
+	});
+});
+
 describe('RecordPage unsaved changes', () => {
 	function navigationEvent(type = 'link') {
 		const cancel = vi.fn();

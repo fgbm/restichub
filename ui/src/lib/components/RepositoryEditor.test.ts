@@ -160,6 +160,32 @@ describe('the repository page', () => {
 		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/(app)/repositories'));
 	});
 
+	it('fr_rp_08 names the saved repository when the control plane refuses the schedules', async () => {
+		const user = userEvent.setup();
+		const { ApiError } = await import('#lib/api/index.ts');
+		mocks.updateRepository.mockResolvedValue(repository({ name: 'repo-b' }));
+		mocks.updateMaintenance.mockRejectedValue(
+			new ApiError({
+				title: 'Bad Request',
+				status: 400,
+				code: 'invalid_argument',
+				field: 'retention.cron',
+				reason: 'invalid_format'
+			})
+		);
+		render(RepositoryEditor, { repositoryId: 'r_1' });
+		await screen.findByRole('heading', { level: 1, name: 'repo-a' });
+
+		const name = document.querySelector('#repo-name') as HTMLElement;
+		await user.clear(name);
+		await user.type(name, 'repo-b');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		await screen.findByRole('heading', { level: 1, name: 'repo-b' });
+		expect(screen.getByText('The format is not valid.')).toBeInTheDocument();
+		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
 	it('fr_rp_08 shows the warning when the maintenance host is cleared', async () => {
 		const user = userEvent.setup();
 		mocks.listRepositories.mockResolvedValue([
@@ -299,7 +325,7 @@ describe('the repository page', () => {
 		await user.click(screen.getByRole('button', { name: 'Save' }));
 
 		expect(
-			await screen.findByText(/A plan of the repository runs on another host/)
+			await screen.findByText(/^A plan of the repository runs on another host/)
 		).toBeInTheDocument();
 	});
 
@@ -324,8 +350,26 @@ describe('the repository page', () => {
 		await user.click(screen.getByRole('button', { name: 'Save' }));
 
 		expect(
-			await screen.findByText(/The repository "repo-b" already uses this location/)
+			await screen.findByText(/^The repository "repo-b" already uses this location/)
 		).toBeInTheDocument();
+		// The field can be outside the window, so the banner names its section too.
+		expect(
+			screen.getByText(/^Location: The repository "repo-b" already uses this location/)
+		).toBeInTheDocument();
+	});
+
+	it('fr_rp_01 shows a refusal that names no field', async () => {
+		const user = userEvent.setup();
+		const { ApiError } = await import('#lib/api/index.ts');
+		mocks.updateRepository.mockRejectedValue(
+			new ApiError({ title: 'Conflict', status: 409, code: 'conflict' })
+		);
+		render(RepositoryEditor, { repositoryId: 'r_1' });
+		await screen.findByRole('heading', { level: 1, name: 'repo-a' });
+		await user.type(document.querySelector('#repo-name') as HTMLElement, '-2');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(await screen.findByText(/^The record already exists/)).toBeInTheDocument();
 	});
 
 	it('fr_rp_11 warns about a repository that shares its location', async () => {

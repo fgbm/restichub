@@ -1,8 +1,19 @@
+<script module lang="ts">
+	// A create opens the page of the new profile, and its warnings follow it there once.
+	let createdWarnings: { id: string; warnings: ProfileWarning[] } | null = null;
+
+	function takeCreatedWarnings(profileId: string | null): ProfileWarning[] {
+		const taken = createdWarnings;
+		createdWarnings = null;
+		return taken && taken.id === profileId ? taken.warnings : [];
+	}
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError, fieldError, service } from '#lib/api/index.ts';
+	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
 	import { latest } from '#lib/latest.ts';
 	import { nameError } from '#lib/names.ts';
 	import type {
@@ -12,6 +23,7 @@
 		JobLimitDefaults,
 		JobTemplate,
 		Plan,
+		PlanWarning,
 		PreviewRequest,
 		PreviewResponse,
 		Profile,
@@ -60,8 +72,16 @@
 		minutesToHours,
 		MAX_TAGS
 	} from '#lib/profile-form.ts';
-	import type { ProfileDraft, ProfileParameterDraft, SummaryKey } from '#lib/profile-form.ts';
+	import type { ProfileDraft, ProfileParameterDraft } from '#lib/profile-form.ts';
 	import {
+		SECTION_TITLES,
+		mismatchText,
+		profileSection,
+		profileSectionTitle,
+		warningText
+	} from '#lib/profile-warnings.ts';
+	import {
+		PLAN_LINKS,
 		isParameterName,
 		overridingPlans,
 		parameterNameError,
@@ -74,7 +94,6 @@
 	import { loadPreference, savePreference } from '#lib/stores/ui-preferences.svelte.ts';
 	import { getSession } from '#lib/stores/session.svelte.ts';
 	import { pushToast } from '#lib/stores/toasts.svelte.ts';
-	import type { MessageKey } from '#lib/i18n/index.ts';
 
 	let {
 		profileId = null,
@@ -104,6 +123,7 @@
 	let formError = $state<string | null>(null);
 	let formProblem = $state<ApiProblem | null>(null);
 	let warnings = $state<ProfileWarning[]>([]);
+	let planWarnings = $state<PlanWarning[]>([]);
 	let copied = $state(false);
 	const open = rememberSections(
 		'profile',
@@ -141,19 +161,6 @@
 	// A copy is a record that is not saved yet, even before the first change.
 	const unsavedCopy = $derived(Boolean(copyFrom) && !existing && !loading);
 	const allOpen = $derived(SECTIONS.every((key) => open[key]));
-
-	const titles: Record<SummaryKey, MessageKey> = {
-		basics: 'pe.section.basics',
-		paths: 'pe.section.paths',
-		excludes: 'pe.section.excludes',
-		tags: 'profiles.tags',
-		options: 'pe.section.options',
-		retention: 'profiles.retention',
-		check: 'pe.section.check',
-		scripts: 'pe.section.scripts',
-		parameters: 'pe.section.parameters',
-		limits: 'pe.section.limits'
-	};
 
 	function messageOf(problem: unknown): string {
 		if (problem instanceof ApiError) return tErrorCode(problem.code) ?? problem.title;
@@ -243,7 +250,10 @@
 		scriptCount = count;
 	});
 
-	onMount(load);
+	onMount(() => {
+		warnings = takeCreatedWarnings(profileId);
+		void load();
+	});
 
 	// The list file stays folded until it holds a value or an error.
 	$effect(() => {
@@ -252,24 +262,12 @@
 
 	// A section that holds a server error opens, so the message is not hidden.
 	$effect(() => {
-		const field = formProblem?.field ?? '';
-		const target: [string, string][] = [
-			['name', 'basics'],
-			['paths', 'paths'],
-			['excludes', 'excludes'],
-			['exclude_files', 'excludes'],
-			['tags', 'tags'],
-			['options.limit', 'options'],
-			['options.stall', 'limits'],
-			['options.max', 'limits'],
-			['retention', 'retention'],
-			['check', 'check'],
-			['scripts', 'scripts'],
-			['parameters', 'parameters']
-		];
-		const hit = target.find(([prefix]) => field.startsWith(prefix));
-		if (hit) open[hit[1]] = true;
+		const section = profileSection(formProblem?.field ?? '');
+		if (section) open[section] = true;
 	});
+
+	// Two operating systems can stop at different fields of one section with the same text.
+	const warningTexts = $derived([...new Set(warnings.map(warningText))]);
 
 	function setAll(value: boolean): void {
 		for (const key of SECTIONS) open[key] = value;
@@ -383,9 +381,16 @@
 				? await service.updateProfile(existing.id, request as UpdateProfileRequest)
 				: await service.createProfile(request as CreateProfileRequest);
 			pushToast('success', t(existing ? 'profiles.updated' : 'profiles.created'));
-			if (response.warnings.length > 0) {
+			if (response.warnings.length > 0 && !existing) {
+				const id = response.profile.id;
+				createdWarnings = { id, warnings: response.warnings };
+				await goto(resolve('/(app)/profiles/[id]', { id }), { replace: true });
+				return;
+			}
+			if (response.warnings.length > 0 || response.plan_warnings.length > 0) {
 				// The warnings stay on the page. The operator reads them before leaving.
 				warnings = response.warnings;
+				planWarnings = response.plan_warnings;
 				existing = response.profile;
 				baseline = stateKey;
 				return;
@@ -393,7 +398,8 @@
 			await goto(resolve('/(app)/profiles'));
 		} catch (problem) {
 			formProblem = problemOf(problem);
-			formError = formProblem ? null : messageOf(problem);
+			if (!formProblem) formError = messageOf(problem);
+			else if (!plansRefusal(formProblem)) formError = saveError(formProblem, profileSectionTitle);
 		} finally {
 			saving = false;
 		}
@@ -403,7 +409,7 @@
 	const refused = $derived(plansRefusal(formProblem));
 
 	const resultItems = $derived<KeyValueItem[]>(
-		SUMMARY_ORDER.map((key) => ({ key, label: t(titles[key]), value: summaries[key].text }))
+		SUMMARY_ORDER.map((key) => ({ key, label: t(SECTION_TITLES[key]), value: summaries[key].text }))
 	);
 
 	// The server compiles the draft for one host, so the panel shows the same command that the agent
@@ -634,9 +640,24 @@
 		{#if warnings.length > 0}
 			<Alert tone="attention" title={t('profiles.warningsTitle')}>
 				<ul class="warnings">
-					{#each warnings as warning (warning.field + warning.reason + (warning.os ?? ''))}
-						<li>{warning.field} · {warning.reason}{warning.os ? ` · ${warning.os}` : ''}</li>
+					{#each warningTexts as text (text)}
+						<li>{text}</li>
 					{/each}
+				</ul>
+			</Alert>
+		{/if}
+		{#if planWarnings.length > 0}
+			<Alert tone="attention" title={t('profiles.planWarningsTitle')}>
+				<ul class="warnings">
+					{#each planWarnings.slice(0, PLAN_LINKS) as plan (plan.plan_id)}
+						<li>
+							<a href={resolve('/(app)/plans/[id]', { id: plan.plan_id })}>{plan.name}</a>
+							· {mismatchText(plan.field, plan.reason)}
+						</li>
+					{/each}
+					{#if planWarnings.length > PLAN_LINKS}
+						<li>{t('deleteBlocked.more', { n: planWarnings.length - PLAN_LINKS })}</li>
+					{/if}
 				</ul>
 			</Alert>
 		{/if}
@@ -649,7 +670,7 @@
 
 	<ProfileSection
 		id="basics"
-		title={t(titles.basics)}
+		title={t(SECTION_TITLES.basics)}
 		summary={summaries.basics.text}
 		state={summaries.basics.state}
 		required
@@ -667,7 +688,7 @@
 
 	<ProfileSection
 		id="paths"
-		title={t(titles.paths)}
+		title={t(SECTION_TITLES.paths)}
 		summary={summaries.paths.text}
 		state={summaries.paths.state}
 		required
@@ -725,7 +746,7 @@
 
 	<ProfileSection
 		id="excludes"
-		title={t(titles.excludes)}
+		title={t(SECTION_TITLES.excludes)}
 		summary={summaries.excludes.text}
 		state={summaries.excludes.state}
 		switchable
@@ -763,7 +784,7 @@
 
 	<ProfileSection
 		id="tags"
-		title={t(titles.tags)}
+		title={t(SECTION_TITLES.tags)}
 		summary={summaries.tags.text}
 		state={summaries.tags.state}
 		switchable
@@ -788,7 +809,7 @@
 
 	<ProfileSection
 		id="options"
-		title={t(titles.options)}
+		title={t(SECTION_TITLES.options)}
 		summary={summaries.options.text}
 		state={summaries.options.state}
 		switchable
@@ -841,7 +862,7 @@
 
 	<ProfileSection
 		id="retention"
-		title={t(titles.retention)}
+		title={t(SECTION_TITLES.retention)}
 		summary={summaries.retention.text}
 		state={summaries.retention.state}
 		switchable
@@ -853,7 +874,7 @@
 
 	<ProfileSection
 		id="check"
-		title={t(titles.check)}
+		title={t(SECTION_TITLES.check)}
 		summary={summaries.check.text}
 		state={summaries.check.state}
 		switchable
@@ -874,7 +895,7 @@
 
 	<ProfileSection
 		id="scripts"
-		title={t(titles.scripts)}
+		title={t(SECTION_TITLES.scripts)}
 		summary={summaries.scripts.text}
 		state={summaries.scripts.state}
 		switchable
@@ -901,7 +922,7 @@
 
 	<ProfileSection
 		id="parameters"
-		title={t(titles.parameters)}
+		title={t(SECTION_TITLES.parameters)}
 		summary={summaries.parameters.text}
 		state={summaries.parameters.state}
 		badge={draft.parameters.length > 0 ? String(draft.parameters.length) : undefined}
@@ -967,7 +988,7 @@
 
 	<ProfileSection
 		id="limits"
-		title={t(titles.limits)}
+		title={t(SECTION_TITLES.limits)}
 		summary={summaries.limits.text}
 		state={summaries.limits.state}
 		bind:open={open.limits}
@@ -1162,7 +1183,6 @@
 	.warnings {
 		margin: 0;
 		padding-left: var(--rh-space-4);
-		font-family: var(--rh-font-mono);
 		font-size: var(--rh-font-size-sm);
 	}
 

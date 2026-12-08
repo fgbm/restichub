@@ -42,6 +42,8 @@ The other properties are the same as in `Page`.
 
 `RecordPage` keeps the changes that are not saved. When the person leaves the page with a change of `save.dirty` or with `unsaved`, the page asks a question. A full page leave shows the dialog of the browser. A save in progress does not ask. Do not add a guard to an editor. `unsaved` holds a change of a section that saves on its own, for example the parameter values of a host.
 
+When a save ends and the page stays open, `RecordPage` scrolls to the banners. An editor shows a banner for each refused save (`saveError`). The control plane can name no field, or a field that the form does not have.
+
 The save bar is a strip below the sections column. It is at the bottom edge of the window while the sections scroll under it, and then it has a light shadow at the top. At the end of the page, the bar is below the last section and does not cover it. The side panel stays fully visible above the level of the bar. When the side panel is above the sections, the bar uses the full width. `SaveBar` (`$lib/components/layout`) has these properties:
 
 - `dirty`: the form has changes. The bar shows a yellow dot, "The changes are not saved", "Cancel" and "Save".

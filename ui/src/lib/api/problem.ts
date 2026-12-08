@@ -87,6 +87,20 @@ export function fieldError(
 }
 
 /**
+ * The banner of a refused save. An editor shows it for each refusal, because the control plane can
+ * name no field, or a field that the form does not have.
+ */
+export function saveError(
+	problem: ApiProblem,
+	sectionTitle: (field: string) => string | undefined
+): string {
+	if (!problem.field) return tErrorCode(problem.code) ?? problem.title;
+	const reason = fieldError(problem, problem.field) ?? problem.title;
+	const section = sectionTitle(problem.field);
+	return section ? `${section}: ${reason}` : reason;
+}
+
+/**
  * True when the problem names one of the given fields.
  *
  * A form uses the function to decide whether to show the message next to an

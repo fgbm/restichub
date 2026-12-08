@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fieldError, namesField, parseProblem, type ApiProblem } from './problem';
+import { fieldError, namesField, parseProblem, saveError, type ApiProblem } from './problem';
 
 function problem(field?: string, reason?: string): ApiProblem {
 	return { status: 400, code: 'invalid_argument', title: 'Bad Request', field, reason };
@@ -19,6 +19,27 @@ describe('namesField', () => {
 		expect(namesField(problem(), ['username'])).toBe(false);
 		expect(namesField(null, ['username'])).toBe(false);
 		expect(namesField(undefined, ['username'])).toBe(false);
+	});
+});
+
+describe('saveError', () => {
+	const sectionTitle = (field: string) => (field.startsWith('tags') ? 'Tags' : undefined);
+
+	it('explains a refusal that names no field', () => {
+		const conflict: ApiProblem = { status: 409, code: 'conflict', title: 'Conflict' };
+		expect(saveError(conflict, sectionTitle)).toContain('The record already exists');
+	});
+
+	it('names the section of the field', () => {
+		expect(saveError(problem('tags[0]', 'reserved'), sectionTitle)).toBe(
+			'Tags: This value is reserved.'
+		);
+	});
+
+	it('explains a field that the form does not have', () => {
+		expect(saveError(problem('steps', 'invalid_format'), sectionTitle)).toBe(
+			'The format is not valid.'
+		);
 	});
 });
 
