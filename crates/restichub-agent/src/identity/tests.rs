@@ -519,17 +519,26 @@ fn fr_id_03_a_waiter_that_keeps_losing_the_swapped_lock_stops_at_its_deadline() 
         // A save moves the directory to the backup name, and a waiter relies on it to tell a swap
         // from a missing directory.
         let old = sibling(&swapper_dir, ".old");
+        let next = sibling(&swapper_dir, ".next");
+        let retired = sibling(&swapper_dir, ".retired");
+        std::fs::create_dir_all(&retired).expect("cannot create the directory");
         let mut held = lock(&swapper_dir).expect("cannot take the lock");
         let _ = ready_tx.send(());
-        while !swapper_stop.load(std::sync::atomic::Ordering::Relaxed) {
-            let _ = std::fs::remove_dir_all(&old);
+        for count in 0.. {
+            if swapper_stop.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            paths::ensure_config_dir(&next).expect("cannot create the directory");
+            let new = lock(&next).expect("cannot take the new lock");
             std::fs::rename(&swapper_dir, &old).expect("cannot move the directory");
-            paths::ensure_config_dir(&swapper_dir).expect("cannot create the directory");
-            held = lock(&swapper_dir).expect("cannot take the new lock");
+            std::fs::rename(&next, &swapper_dir).expect("cannot move the new directory");
+            // The waiter can look at the backup, so the old lock stays held until it is elsewhere.
+            std::fs::rename(&old, retired.join(count.to_string())).expect("cannot move the backup");
+            held = new;
             std::thread::sleep(Duration::from_millis(5));
         }
         drop(held);
-        let _ = std::fs::remove_dir_all(&old);
+        std::fs::remove_dir_all(&retired).expect("cannot remove the backups");
     });
     ready_rx.recv().expect("the swapper must start");
 
