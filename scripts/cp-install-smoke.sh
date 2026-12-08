@@ -136,6 +136,9 @@ seam=(
 run() {
   local log=$1
   shift
+  # The name of the backup directory holds the second of the start, and a run refuses a name that
+  # exists.
+  sleep 1
   as_root env "${seam[@]}" "$@" bash "$root/deploy/reference/install.sh" "${args[@]}" >"$log" 2>&1
 }
 # The files, volumes and containers that a refused run must not change.

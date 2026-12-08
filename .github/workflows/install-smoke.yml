@@ -533,8 +533,10 @@ jobs:
           foreach ($path in $tree, $program, $data, $config, $cache, $previous, $blob) {
             if (-not (& $userAce $path)) { throw "the test did not open the access of $path" }
           }
-          $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
           Restart-Service restichub-agent
+          # The time comes after the restart, so the old process cannot answer. The next step
+          # breaks the stream of the new one.
+          $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
           bash scripts/install-smoke.sh connected $since 60
           if ($LASTEXITCODE -ne 0) { throw 'not connected' }
           if ((Get-Service restichub-agent).Status -ne 'Running') { throw 'not running' }
