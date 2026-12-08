@@ -30,6 +30,9 @@ repo_name=localhost:5000/fgbm/restichub-cp
 config=/etc/restichub
 kek=$config/secrets/restichub_kek
 lock=/run/restichub-install.lock
+# The newest migration. undo_last_migration undoes it, so change the two together.
+schema=59
+old_schema=$((schema - 1))
 sudo=()
 [ "$(id -u)" -eq 0 ] || sudo=(sudo)
 
@@ -188,10 +191,10 @@ create_admin() {
     -d "{\"setup_token\":\"$token\",\"username\":\"smoke\",\"password\":\"smoke-password-1\",\"display_name\":\"Smoke\"}" >/dev/null
   [ "$(sql 'SELECT count(*) FROM users')" -gt 0 ] || fail "the setup made no user"
 }
-# A real migration for the next run: 0058 is undone, so the migrate service applies it again.
+# A real migration for the next run: the migrate service applies the newest one again.
 undo_last_migration() {
-  sql "ALTER TABLE profiles DROP CONSTRAINT profiles_priority_check; ALTER TABLE profiles DROP COLUMN priority; DELETE FROM _sqlx_migrations WHERE version = 58"
-  [ "$(sql 'SELECT max(version) FROM _sqlx_migrations WHERE success')" = 57 ] || fail "the schema is not 57"
+  sql "DROP TABLE host_installation; DELETE FROM _sqlx_migrations WHERE version = $schema"
+  [ "$(sql 'SELECT max(version) FROM _sqlx_migrations WHERE success')" = "$old_schema" ] || fail "the schema is not $old_schema"
 }
 # Runs the indented commands of ROLLBACK.txt of the newest backup, as an operator would.
 run_rollback() {
@@ -328,7 +331,7 @@ done
 if wait "$runner"; then cat "$work/upgrade-c.log"; fail "the upgrade to the failing image did not fail"; fi
 cat "$work/upgrade-c.log"
 [ "$marked" = yes ] || fail "the release files changed before the marker named the backup"
-grep -qF 'No migration ran: the schema version is still 58' "$work/upgrade-c.log" || fail "the hint does not say that no migration ran"
+grep -qF "No migration ran: the schema version is still $schema" "$work/upgrade-c.log" || fail "the hint does not say that no migration ran"
 grep -qF 'ROLLBACK.txt' "$work/upgrade-c.log" || fail "the hint does not name ROLLBACK.txt"
 as_root test -f "$config/INSTALL-FAILED" || fail "the failed run left no marker"
 args=(--upgrade --version 0.0.2-smoke.2)
@@ -358,7 +361,7 @@ grep -qF 'ignores the variable RESTICHUB_IMAGE' "$work/upgrade.log" || fail "the
 as_root docker logs "$(container cp)" 2>&1 | grep -F 'setup_token=x' >/dev/null ||
   fail "the new control plane did not log a request with setup_token=x"
 [ "$(stat -c %a "$backups")" = 755 ] || fail "the upgrade changed the mode of the backup parent"
-grep -qF 'The schema version: 58 -> 58.' "$work/upgrade.log" || fail "the upgrade does not report the schema version"
+grep -qF "The schema version: $schema -> $schema." "$work/upgrade.log" || fail "the upgrade does not report the schema version"
 [ "$(sha_of "$kek")" = "$kek_sha" ] || fail "the upgrade changed the KEK"
 backup=$(latest_backup "$backups")
 for file in restichub.env release/compose.yaml ROLLBACK.txt; do
@@ -375,7 +378,7 @@ undo_last_migration
 args=(--upgrade --version 0.0.4-smoke.4)
 if run "$work/upgrade-moved.log"; then cat "$work/upgrade-moved.log"; fail "the upgrade to the failing image did not fail"; fi
 cat "$work/upgrade-moved.log"
-grep -qF 'The schema moved 57 -> 58' "$work/upgrade-moved.log" || fail "the hint does not say that the schema moved"
+grep -qF "The schema moved $old_schema -> $schema" "$work/upgrade-moved.log" || fail "the hint does not say that the schema moved"
 grep -qF 'pg_restore -U restichub -d restichub --exit-on-error <' "$work/upgrade-moved.log" || fail "the hint has no restore command"
 run_rollback /var/backups/restichub
 expect_running "$IMAGE_B"
@@ -430,7 +433,7 @@ undo_last_migration
 args=(--migrate-from-git "$clone" --version 0.0.4-smoke.4)
 if run "$work/migrate-c.log"; then cat "$work/migrate-c.log"; fail "the move to the failing image did not fail"; fi
 cat "$work/migrate-c.log"
-grep -qF 'The schema moved 57 -> 58' "$work/migrate-c.log" || fail "the hint does not say that the schema moved"
+grep -qF "The schema moved $old_schema -> $schema" "$work/migrate-c.log" || fail "the hint does not say that the schema moved"
 run_rollback /var/backups/restichub
 expect_running "$IMAGE_A"
 as_root test -d "$clone/.git" || fail "the rollback did not put back the clone"
@@ -465,14 +468,14 @@ grep -q '^error: .*interrupted' "$work/migrate-int.log" || fail "the error does 
 ! grep -qF 'did not start' "$work/migrate-int.log" || fail "the error says that PostgreSQL did not start"
 ! grep -qF 'cd /opt/restichub && docker compose logs' "$work/migrate-int.log" ||
   fail "the log hint needs a directory that the rollback removes"
-grep -qF 'No migration ran: the schema version is still 58' "$work/migrate-int.log" || fail "the hint does not say that no migration ran"
+grep -qF "No migration ran: the schema version is still $schema" "$work/migrate-int.log" || fail "the hint does not say that no migration ran"
 run_rollback /var/backups/restichub
 expect_running "$IMAGE_A"
 as_root test -d "$clone/.git" || fail "the rollback did not put back the clone"
 volume_created=$(as_root docker volume inspect --format '{{.CreatedAt}}' restichub_pgdata)
 
 step "Move the git clone installation to 0.0.2-smoke.2 after the rollback"
-# The stack of the clone applied 0058 again; the move must apply a migration.
+# The stack of the clone applied the migration again; the move must apply a migration.
 undo_last_migration
 args=(--migrate-from-git "$clone" --version 0.0.2-smoke.2)
 run "$work/migrate.log" || { cat "$work/migrate.log"; fail "the move failed"; }
@@ -488,7 +491,7 @@ as_root test -f "$kept/deploy/reference/secrets/restichub_kek" || fail "the KEK 
 [ "$(as_root docker volume inspect --format '{{.CreatedAt}}' restichub_pgdata)" = "$volume_created" ] ||
   fail "the database volume is not the volume of the clone"
 [ "$(sql 'SELECT count(*) FROM users')" -gt 0 ] || fail "the database of the move has no user"
-grep -qF 'The schema version: 57 -> 58.' "$work/migrate.log" || fail "the move does not report the schema version"
+grep -qF "The schema version: $old_schema -> $schema." "$work/migrate.log" || fail "the move does not report the schema version"
 as_root grep -qF 'The restore loses every change after' "$(latest_backup /var/backups/restichub)ROLLBACK.txt" ||
   fail "ROLLBACK.txt does not say that a restore loses the changes after the move"
 [ "$(pg_dir)" = /opt/restichub ] || fail "PostgreSQL still comes from $(pg_dir)"
