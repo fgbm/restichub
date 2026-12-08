@@ -131,6 +131,7 @@ changing=false
 finished=false
 placed=false
 db_mismatch=false
+migrate_started=false
 migrate_running=false
 # The images of the new release need this much space in the Docker data directory.
 readonly image_margin=$((1024 * 1024 * 1024))
@@ -304,8 +305,13 @@ on_exit() {
   if [ "$status" -ne 0 ]; then
     local schema_now=''
     if $changing && ! $db_mismatch; then
-      wait_migrate
-      $migrate_running || schema_now=$(schema_version 2>/dev/null)
+      if $migrate_started; then
+        wait_migrate
+        $migrate_running || schema_now=$(schema_version 2>/dev/null)
+      else
+        # PostgreSQL can be down here, and only the migrate service changes the schema.
+        schema_now=$schema_before
+      fi
     fi
     # The file comes first: after a lost SSH connection the terminal is gone.
     write_rollback_file "$schema_now"
@@ -847,6 +853,7 @@ start_stack() {
     wait_healthy postgres 24
     check_same_database
   fi
+  migrate_started=true
   compose up -d || start_failed $? 'the stack' migrate cp
   wait_healthy cp 60
   local cid running expected
