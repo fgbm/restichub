@@ -236,7 +236,8 @@ describe('the refusal of a change', () => {
 	it('ac_pf_07_reads_the_plans_and_the_names_of_the_refusal', () => {
 		const problem: ApiProblem = {
 			status: 400,
-			code: 'parameter_missing_in_plans',
+			code: 'invalid_argument',
+			reason: 'parameter_missing_in_plans',
 			title: 'Bad Request',
 			parameters: ['pg_password'],
 			blockers: {
@@ -255,7 +256,12 @@ describe('the refusal of a change', () => {
 		]);
 		expect(refused?.plans.more).toBe(1);
 		expect(
-			plansRefusal({ status: 400, code: 'parameter_missing', title: 'Bad Request' })
+			plansRefusal({
+				status: 400,
+				code: 'invalid_argument',
+				reason: 'parameter_missing',
+				title: 'Bad Request'
+			})
 		).toBeNull();
 	});
 });

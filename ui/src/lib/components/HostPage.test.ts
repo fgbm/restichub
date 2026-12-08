@@ -482,7 +482,8 @@ describe('the parameter values of a host (FR-PF-10 to FR-PF-12, ADR-0047)', () =
 		mocks.replaceAgentParameters.mockRejectedValue(
 			new ApiError({
 				status: 400,
-				code: 'parameter_missing_in_plans',
+				code: 'invalid_argument',
+				reason: 'parameter_missing_in_plans',
 				title: 'Bad Request',
 				field: 'parameters',
 				parameters: ['pg_dir'],
@@ -505,6 +506,24 @@ describe('the parameter values of a host (FR-PF-10 to FR-PF-12, ADR-0047)', () =
 			'href',
 			'/(app)/plans/pl_1'
 		);
+	});
+
+	it('fr_pf_11_shows_a_refusal_that_names_no_value', async () => {
+		const user = userEvent.setup();
+		mocks.getAgentParameters.mockResolvedValue({ agent_id: 'a_01', parameters: [row()] });
+		mocks.replaceAgentParameters.mockRejectedValue(
+			new ApiError({ status: 403, code: 'forbidden', title: 'Forbidden' })
+		);
+		render(HostPage, { hostId: 'a_01' });
+		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+
+		await openSection(user);
+		await user.type(screen.getByLabelText('Value of pg_dir'), '/srv/db');
+		await user.click(screen.getByRole('button', { name: 'Save the values' }));
+
+		expect(
+			await screen.findByText(/^You do not have permission for this operation/)
+		).toBeInTheDocument();
 	});
 
 	it('fr_pf_10_removes_a_value_that_no_profile_needs', async () => {

@@ -2,7 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError, fieldError, service } from '#lib/api/index.ts';
+	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
 	import { latest } from '#lib/latest.ts';
 	import type { Latest } from '#lib/latest.ts';
 	import type {
@@ -322,9 +322,7 @@
 		}
 	}
 
-	// A section that holds a server error opens, so the message is not hidden.
-	$effect(() => {
-		const field = formProblem?.field ?? '';
+	function sectionOf(field: string): SectionKey | undefined {
 		const target: [string, SectionKey][] = [
 			['name', 'basics'],
 			['backend.username', 'access'],
@@ -337,8 +335,18 @@
 			['check', 'check'],
 			['maintenance_agent_id', 'host']
 		];
-		const hit = target.find(([prefix]) => field.startsWith(prefix));
-		if (hit) open[hit[1]] = true;
+		return target.find(([prefix]) => field.startsWith(prefix))?.[1];
+	}
+
+	function sectionTitle(field: string): string | undefined {
+		const section = sectionOf(field);
+		return section && t(titles[section]);
+	}
+
+	// A section that holds a server error opens, so the message is not hidden.
+	$effect(() => {
+		const section = sectionOf(formProblem?.field ?? '');
+		if (section) open[section] = true;
 	});
 
 	function setAll(value: boolean): void {
@@ -378,7 +386,7 @@
 					if (s3SecretKey) request.s3_secret_key = s3SecretKey;
 				}
 				if (kind === 'rest' && restPassword) request.rest_password = restPassword;
-				await service.updateRepository(existing.id, request);
+				existing = await service.updateRepository(existing.id, request);
 				if (maintenance) {
 					await service.updateMaintenance(existing.id, {
 						time_zone: maintenanceTimeZone,
@@ -415,7 +423,7 @@
 			await goto(resolve('/(app)/repositories'));
 		} catch (problem) {
 			formProblem = problem instanceof ApiError ? problem.problem : null;
-			formError = formProblem ? null : messageOf(problem);
+			formError = formProblem ? saveError(formProblem, sectionTitle) : messageOf(problem);
 		} finally {
 			saving = false;
 		}

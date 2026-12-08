@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { ApiError, fieldError, service } from '#lib/api/index.ts';
+	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
 	import type {
 		Agent,
 		Alert as AlertItem,
@@ -288,6 +288,9 @@
 		} catch (problem) {
 			if (problem && typeof problem === 'object' && 'problem' in problem) {
 				parameterProblem = (problem as { problem: ApiProblem }).problem;
+				const shown =
+					plansRefusal(parameterProblem) || shownParameters.some((row) => parameterFieldError(row));
+				if (!shown) parameterError = saveError(parameterProblem, () => undefined);
 			} else {
 				parameterError = messageOf(problem);
 			}

@@ -6,7 +6,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '#lib/api/index.ts';
+import { ApiError, type ApiProblem } from '#lib/api/index.ts';
 import ProfileEditor from './ProfileEditor.svelte';
 
 const mocks = vi.hoisted(() => ({
@@ -195,6 +195,113 @@ describe('Profile editor copy', () => {
 		expect(document.querySelector<HTMLInputElement>('#profile-name')?.value).toBe(
 			'db-nightly (copy)'
 		);
+	});
+});
+
+describe('Profile editor save warnings', () => {
+	const warnings = [
+		{ field: 'paths', reason: 'empty', os: 'windows' },
+		{ field: 'tags[0]', reason: 'unknown' }
+	];
+
+	it('fr_pf_05_a_new_profile_with_warnings_opens_its_own_page', async () => {
+		const u = user();
+		mocks.createProfile.mockResolvedValue({ profile: profile(), warnings, plan_warnings: [] });
+		const created = render(ProfileEditor);
+		await screen.findByRole('heading', { level: 1, name: 'New profile' });
+		await u.type(document.querySelector('#profile-name') as HTMLElement, 'db-nightly');
+		await u.click(screen.getByRole('button', { name: 'Save' }));
+		await waitFor(() =>
+			expect(mocks.goto).toHaveBeenCalledWith('/(app)/profiles/p_1', { replace: true })
+		);
+		created.unmount();
+
+		const opened = render(ProfileEditor, { profileId: 'p_1' });
+		await screen.findByRole('heading', { level: 1, name: 'db-nightly' });
+		expect(screen.getByText('The profile is saved with warnings.')).toBeInTheDocument();
+		expect(screen.getByText(/The profile has no paths for Windows/)).toBeInTheDocument();
+		expect(screen.getByText(/The section "Tags" uses a host label/)).toBeInTheDocument();
+		opened.unmount();
+
+		// The warnings belong to the save, so a later visit does not show them.
+		render(ProfileEditor, { profileId: 'p_1' });
+		await screen.findByRole('heading', { level: 1, name: 'db-nightly' });
+		expect(screen.queryByText('The profile is saved with warnings.')).toBeNull();
+	});
+
+	it('fr_pf_05_a_changed_profile_with_warnings_stays_and_takes_the_saved_name', async () => {
+		const u = user();
+		mocks.updateProfile.mockResolvedValue({
+			profile: profile({ name: 'db-weekly' }),
+			warnings,
+			plan_warnings: []
+		});
+		render(ProfileEditor, { profileId: 'p_1' });
+		await screen.findByRole('heading', { level: 1, name: 'db-nightly' });
+		const name = document.querySelector('#profile-name') as HTMLElement;
+		await u.clear(name);
+		await u.type(name, 'db-weekly');
+		await u.click(screen.getByRole('button', { name: 'Save' }));
+		await screen.findByRole('heading', { level: 1, name: 'db-weekly' });
+		expect(screen.getByText('The profile is saved with warnings.')).toBeInTheDocument();
+		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
+	it('fr_sc_11_a_changed_profile_names_the_plans_that_it_breaks', async () => {
+		const u = user();
+		mocks.updateProfile.mockResolvedValue({
+			profile: profile(),
+			warnings: [],
+			plan_warnings: Array.from({ length: 12 }, (_, index) => ({
+				plan_id: `pl_${index}`,
+				name: `plan-${index}`,
+				field: 'paths',
+				reason: 'empty'
+			}))
+		});
+		render(ProfileEditor, { profileId: 'p_1' });
+		await u.type(await screen.findByLabelText(/^Profile/), '-2');
+		await u.click(screen.getByRole('button', { name: 'Save' }));
+
+		await screen.findByText('The profile is saved, but the jobs of these plans fail.');
+		const link = screen.getByRole('link', { name: 'plan-0' });
+		expect(link).toHaveAttribute('href', '/(app)/plans/pl_0');
+		expect(link.closest('li')).toHaveTextContent(
+			'plan-0 · The profile has no paths for the system of the host.'
+		);
+		expect(screen.queryByRole('link', { name: 'plan-10' })).toBeNull();
+		expect(screen.getByText('and 2 more')).toBeInTheDocument();
+		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+});
+
+describe('Profile editor refused save', () => {
+	async function refuse(problem: { code: string; status: number } & Partial<ApiProblem>) {
+		const u = user();
+		mocks.updateProfile.mockRejectedValue(new ApiError({ title: 'Bad Request', ...problem }));
+		render(ProfileEditor, { profileId: 'p_1' });
+		await u.type(await screen.findByLabelText(/^Profile/), '-2');
+		await u.click(screen.getByRole('button', { name: 'Save' }));
+	}
+
+	it('fr_pf_01_shows_a_refusal_that_names_no_field', async () => {
+		await refuse({ status: 409, code: 'conflict' });
+		expect(await screen.findByText(/^The record already exists/)).toBeInTheDocument();
+	});
+
+	it('fr_pf_10_names_the_section_of_a_refused_entry', async () => {
+		await refuse({
+			status: 400,
+			code: 'invalid_argument',
+			field: 'paths.all[0]',
+			reason: 'parameter_not_declared',
+			parameters: ['pg_dir']
+		});
+		expect(
+			await screen.findByText(
+				'What to back up: The parameter pg_dir is not declared in the section Parameters.'
+			)
+		).toBeInTheDocument();
 	});
 });
 
@@ -898,7 +1005,8 @@ describe('Profile editor parameters (FR-PF-09, FR-PF-11, ADR-0047)', () => {
 		mocks.updateProfile.mockRejectedValue(
 			new ApiError({
 				status: 400,
-				code: 'parameter_missing_in_plans',
+				code: 'invalid_argument',
+				reason: 'parameter_missing_in_plans',
 				title: 'Bad Request',
 				field: 'parameters',
 				parameters: ['pg_password'],

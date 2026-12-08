@@ -773,6 +773,13 @@ export const ru: Record<MessageKey, string> = {
 	'profiles.previewEnvironment': 'Окружение',
 	'profiles.previewMaintenance': 'Обслуживание',
 	'profiles.warningsTitle': 'Профиль сохранён с предупреждениями.',
+	'profiles.planWarningsTitle': 'Профиль сохранён, но задания этих планов завершатся ошибкой.',
+	'profiles.mismatch.noPaths': 'В профиле нет путей для ОС хоста.',
+	'profiles.warning.noPaths':
+		'Для {os} пути не заданы. На хосте с {os} копирование завершится ошибкой.',
+	'profiles.warning.vss': 'VSS недоступен на {os}. На хосте с {os} копирование завершится ошибкой.',
+	'profiles.warning.label':
+		'В разделе «{section}» используется метка хоста. На хосте без этой метки задание завершится ошибкой.',
 	'profiles.created': 'Профиль создан.',
 	'profiles.updated': 'Профиль изменён.',
 	'profiles.deleted': 'Профиль удалён.',
@@ -1124,6 +1131,7 @@ export const ru: Record<MessageKey, string> = {
 		'Удалить план, который задаёт секретное значение, может только администратор.',
 	'plans.moreActions': 'Другие действия: {name}',
 	'pl.newTitle': 'Новый план',
+	'pl.mismatch': 'Профиль не подходит хосту. {reason}',
 	'pl.notFound': 'Такого плана нет.',
 	'pl.section.basics': 'Основное',
 	'pl.section.source': 'Что копировать',

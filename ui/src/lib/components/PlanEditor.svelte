@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError, fieldError, service } from '#lib/api/index.ts';
+	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
 	import { latest } from '#lib/latest.ts';
 	import { defaultPlanName, nameError } from '#lib/names.ts';
 	import type {
@@ -44,6 +44,7 @@
 	import type { MessageKey } from '#lib/i18n/index.ts';
 	import type { HostRef } from '#lib/host-picker.ts';
 	import type { SummaryState } from '#lib/profile-form.ts';
+	import { mismatchText, profileSection } from '#lib/profile-warnings.ts';
 	import {
 		browserTimeZone,
 		describeCron,
@@ -245,7 +246,7 @@
 	// A refusal of the server names the parameters of its own check, for example a value of another
 	// kind, so the section shows that names too (FR-PF-11).
 	const serverMissing = $derived(
-		formProblem?.code === 'parameter_missing' ? (formProblem.parameters ?? []).join(', ') : null
+		formProblem?.reason === 'parameter_missing' ? (formProblem.parameters ?? []).join(', ') : null
 	);
 
 	const blockedSave = $derived(
@@ -549,9 +550,7 @@
 		}
 	}
 
-	// A section that holds a server error opens, so the message is not hidden.
-	$effect(() => {
-		const field = formProblem?.field ?? '';
+	function sectionOf(field: string): SectionKey | undefined {
 		const target: [string, SectionKey][] = [
 			['name', 'basics'],
 			['profile_id', 'source'],
@@ -561,11 +560,29 @@
 			['time_zone', 'schedule'],
 			['missed_run_policy', 'schedule'],
 			['rpo_seconds', 'objective'],
-			['parameters', 'parameters']
+			['parameter_values', 'parameters']
 		];
-		const hit = target.find(([prefix]) => field.startsWith(prefix));
-		if (hit) open[hit[1]] = true;
+		return target.find(([prefix]) => field.startsWith(prefix))?.[1];
+	}
+
+	// A section that holds a server error opens, so the message is not hidden.
+	$effect(() => {
+		const section = sectionOf(formProblem?.field ?? '');
+		if (section) open[section] = true;
 	});
+
+	function refusalText(problem: ApiProblem): string {
+		const field = problem.field ?? '';
+		// The server compiles the profile for the host of the plan (FR-PF-05), so the refusal can name
+		// a field of the profile.
+		if (!sectionOf(field) && profileSection(field)) {
+			return t('pl.mismatch', { reason: mismatchText(field, problem.reason) });
+		}
+		return saveError(problem, (name) => {
+			const section = sectionOf(name);
+			return section && t(titles[section]);
+		});
+	}
 
 	function setAll(value: boolean): void {
 		for (const key of SECTIONS) open[key] = value;
@@ -610,7 +627,7 @@
 			await goto(resolve('/(app)/plans'));
 		} catch (problem) {
 			formProblem = problemOf(problem);
-			formError = formProblem ? null : messageOf(problem);
+			formError = formProblem ? refusalText(formProblem) : messageOf(problem);
 		} finally {
 			saving = false;
 		}
@@ -765,8 +782,12 @@
 				tone="danger"
 				title={t('pl.param.missingTitle', { name: serverMissing })}
 			/>
-		{:else if fieldError(formProblem, 'parameters')}
-			<Alert variant="inline" tone="danger" title={fieldError(formProblem, 'parameters') ?? ''} />
+		{:else if fieldError(formProblem, 'parameter_values')}
+			<Alert
+				variant="inline"
+				tone="danger"
+				title={fieldError(formProblem, 'parameter_values') ?? ''}
+			/>
 		{/if}
 		{#if declared.length === 0}
 			<p class="muted">{t('pl.param.noParameters')}</p>

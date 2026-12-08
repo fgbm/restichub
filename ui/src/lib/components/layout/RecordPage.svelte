@@ -64,6 +64,17 @@
 		if (type === 'leave' || !window.confirm(t('rp.unsaved'))) cancel();
 	});
 
+	// "Save" sticks to the bottom edge, so the notices of a save can be above the window.
+	let notices = $state<HTMLElement>();
+	let wasSaving = false;
+	$effect(() => {
+		const saving = Boolean(save?.saving);
+		if (wasSaving && !saving && notices?.childElementCount) {
+			notices.scrollIntoView?.({ block: 'nearest' });
+		}
+		wasSaving = saving;
+	});
+
 	function discard(): void {
 		discarding = true;
 		save?.oncancel();
@@ -93,7 +104,7 @@
 	{actions}
 >
 	{#if banners}
-		<div class="record__banners">{@render banners()}</div>
+		<div class="record__banners" bind:this={notices}>{@render banners()}</div>
 	{/if}
 	<svelte:element
 		this={onsubmit ? 'form' : 'div'}
@@ -161,6 +172,7 @@
 		flex-direction: column;
 		gap: var(--rh-space-3);
 		margin-bottom: var(--rh-space-4);
+		scroll-margin-top: calc(var(--rh-layout-topbar-height) + var(--rh-space-4));
 	}
 
 	.record {

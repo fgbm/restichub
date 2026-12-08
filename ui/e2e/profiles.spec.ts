@@ -111,6 +111,55 @@ test('the profile name is the only link of the item and a copy opens a new profi
 	await expect(page.locator('#profile-name')).toHaveValue('web-daily');
 });
 
+test('fr_pf_05_a_new_profile_with_warnings_opens_under_its_name', async ({ page }) => {
+	await signIn(page);
+	await openProfiles(page);
+	await page.getByRole('button', { name: 'Add profile' }).click();
+	await page.locator('#profile-name').fill('vss-demo');
+	await page.locator('#profile-paths-all').fill('C:\\Data');
+	await page.getByRole('switch', { name: 'Turn on the section "Backup options"' }).click();
+	await page.getByLabel('Use a file system snapshot (VSS)').check();
+	await page.getByRole('button', { name: 'Save' }).click();
+
+	await expect(page.getByRole('heading', { level: 1, name: 'vss-demo' })).toBeVisible();
+	await expect(page).toHaveURL(/\/profiles\/(?!new)[^/]+$/);
+	await expect(page).toHaveTitle('vss-demo · ResticHub');
+	await expect(breadcrumb(page)).toContainText('vss-demo');
+	await expect(page.getByText('The profile is saved with warnings.')).toBeInViewport();
+	await expect(page.getByText(/VSS is not available on Linux/)).toBeVisible();
+
+	// The form of the new profile is gone from the history.
+	await page.goBack();
+	await expect(page.getByRole('heading', { level: 1, name: 'Profiles' })).toBeVisible();
+	await page.goForward();
+	await expect(page.getByRole('heading', { level: 1, name: 'vss-demo' })).toBeVisible();
+	await expect(page.getByText('The profile is saved with warnings.')).toBeHidden();
+});
+
+test('the notice of a save at the end of a long page scrolls into the window', async ({ page }) => {
+	await page.addInitScript(() => localStorage.setItem('restichub.mock.profiles', 'sample'));
+	await signIn(page);
+	await openProfiles(page);
+	await page.getByRole('link', { name: 'web-daily' }).click();
+	await page.getByRole('button', { name: 'Expand all' }).click();
+	const options = page.getByRole('switch', { name: 'Turn on the section "Backup options"' });
+	if (!(await options.isChecked())) await options.click();
+	await page.getByLabel('Use a file system snapshot (VSS)').check();
+	await page.mouse.move(400, 400);
+	await page.mouse.wheel(0, 20_000);
+	const heading = page.getByRole('heading', { level: 1, name: 'web-daily' });
+	await expect(heading).not.toBeInViewport();
+
+	await page.getByRole('button', { name: 'Save' }).click();
+
+	const notice = page.getByText('The profile is saved with warnings.');
+	await expect(notice).toBeInViewport();
+	// The top bar does not cover the notice.
+	const box = await notice.boundingBox();
+	const bar = await page.locator('header.topbar').boundingBox();
+	expect(box!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height);
+});
+
 test('editing a profile keeps the retention fields', async ({ page }) => {
 	// The sample profile holds a keep-yearly rule and a snapshot filter.
 	await page.addInitScript(() => localStorage.setItem('restichub.mock.profiles', 'sample'));
