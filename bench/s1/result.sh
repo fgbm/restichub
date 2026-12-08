@@ -45,7 +45,7 @@ jq -r -n '"id\tkind\tstatus\tresult_code\tagent\tmessage",
 	"$out/jobs.jsonl" >"$out/failed-jobs.tsv"
 
 agents_total="$(jq '.items | length' "$out/agents.json")"
-agents_online="$(jq '[.items[] | select(.status == "online" or .status == "connected" or .status == "active")] | length' "$out/agents.json")"
+agents_online="$(jq '[.items[] | select(.online)] | length' "$out/agents.json")"
 alerts_total="$(jq '[.items[]?] | length' "$out/alerts.json" 2>/dev/null || echo '?')"
 min_online="n/a"
 max_cp_mem="n/a"
