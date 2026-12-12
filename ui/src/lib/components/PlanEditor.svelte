@@ -324,10 +324,8 @@
 	// The host values belong to the host of the plan, so they follow the host field.
 	async function loadHostParameters(): Promise<void> {
 		const current = hostParameterRequests.start();
-		if (!agentId) {
-			hostParameters = [];
-			return;
-		}
+		hostParameters = [];
+		if (!agentId) return;
 		try {
 			const response = await service.getAgentParameters(agentId);
 			if (!current()) return;
@@ -520,8 +518,14 @@
 		if (loading) return;
 		const previewCron = cron;
 		const previewTimeZone = timeZone;
+		runs = null;
+		runsLoading = false;
+		if (!previewCron.trim() || !previewTimeZone.trim()) return;
 		const handle = setTimeout(() => void loadRuns(previewCron, previewTimeZone), 200);
-		return () => clearTimeout(handle);
+		return () => {
+			clearTimeout(handle);
+			runRequests.cancel();
+		};
 	});
 
 	// A typed cron answers late, so the list follows the newest request of the preview.
@@ -529,10 +533,6 @@
 
 	async function loadRuns(previewCron: string, previewTimeZone: string): Promise<void> {
 		const current = runRequests.start();
-		if (!previewCron.trim() || !previewTimeZone.trim()) {
-			runs = null;
-			return;
-		}
 		runsLoading = true;
 		try {
 			const response = await service.previewSchedule({

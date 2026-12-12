@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { latest } from '#lib/latest.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ApiError, service } from '#lib/api/index.ts';
@@ -76,7 +77,7 @@
 			: ''
 	);
 	// The dialog holds the poll of one job. A newer run of the poll makes the older loop stop.
-	let jobPoll = 0;
+	const jobPoll = latest();
 
 	const jobResultLabels: Record<JobResultCode, MessageKey> = {
 		succeeded: 'repositories.result.succeeded',
@@ -314,7 +315,7 @@
 	}
 
 	onMount(load);
-	onMount(() => stopJobTimer);
+	onMount(() => jobPoll.cancel);
 
 	async function runTask(repository: Repository, task: MaintenanceTask): Promise<void> {
 		try {
@@ -381,7 +382,7 @@
 
 	// A closed dialog stops the polling timer.
 	$effect(() => {
-		if (!jobOpen) stopJobTimer();
+		if (!jobOpen) jobPoll.cancel();
 	});
 
 	function jobMessage(problem: unknown): string {
@@ -395,6 +396,7 @@
 	}
 
 	function openJob(repository: Repository, kind: 'init' | 'test_access'): void {
+		jobPoll.cancel();
 		jobRepository = repository;
 		jobKind = kind;
 		// The default host is the maintenance host of the repository (FR-RP-08).
@@ -411,39 +413,40 @@
 	}
 
 	async function startJob(): Promise<void> {
-		if (!jobRepository || jobNoHost) return;
+		if (!jobRepository || jobNoHost || jobStarting) return;
 		jobSubmitted = true;
 		if (focusFirstInvalid([['job-host', jobHost === '']])) return;
+		const current = jobPoll.start();
 		jobStarting = true;
 		jobError = null;
 		try {
 			const request = { agent_id: jobHost };
-			job =
+			const started =
 				jobKind === 'init'
 					? await service.initRepository(jobRepository.id, request)
 					: await service.testAccessRepository(jobRepository.id, request);
-			void pollJob();
+			if (!current()) return;
+			job = started;
+			void pollJob(current);
 		} catch (problem) {
-			jobError = jobMessage(problem);
+			if (current()) jobError = jobMessage(problem);
 		} finally {
-			jobStarting = false;
+			if (current()) jobStarting = false;
 		}
 	}
 
 	// One request follows the answer of the previous one, so the replies cannot overlap and arrive
 	// in the sequence of the requests.
-	async function pollJob(): Promise<void> {
-		stopJobTimer();
-		const mine = jobPoll;
-		while (mine === jobPoll && job) {
+	async function pollJob(current: () => boolean): Promise<void> {
+		while (current() && job) {
 			try {
-				job = await service.getJob(job.id);
+				const next = await service.getJob(job.id);
+				if (!current()) return;
+				job = next;
 			} catch (problem) {
-				if (mine !== jobPoll) return;
-				jobError = jobMessage(problem);
+				if (current()) jobError = jobMessage(problem);
 				return;
 			}
-			if (mine !== jobPoll) return;
 			if (jobDone) {
 				await load();
 				return;
@@ -453,13 +456,8 @@
 		}
 	}
 
-	/** Stops the poll of the dialog: the dialog closes, another job starts, or the page goes away. */
-	function stopJobTimer(): void {
-		jobPoll++;
-	}
-
 	function closeJob(): void {
-		stopJobTimer();
+		jobPoll.cancel();
 		jobOpen = false;
 	}
 </script>

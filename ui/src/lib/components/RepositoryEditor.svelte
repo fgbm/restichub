@@ -292,11 +292,17 @@
 		const zone = maintenanceTimeZone;
 		const retention = retentionCron;
 		const check = checkCron;
+		retentionRuns = null;
+		checkRuns = null;
 		const handle = setTimeout(() => {
 			void loadRuns(retention, zone, retentionRequests, (runs) => (retentionRuns = runs));
 			void loadRuns(check, zone, checkRequests, (runs) => (checkRuns = runs));
 		}, 200);
-		return () => clearTimeout(handle);
+		return () => {
+			clearTimeout(handle);
+			retentionRequests.cancel();
+			checkRequests.cancel();
+		};
 	});
 
 	async function loadRuns(

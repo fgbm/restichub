@@ -31,6 +31,21 @@ describe('settle (FR-RS-02)', () => {
 		expect(read).not.toHaveBeenCalled();
 	});
 
+	it('fr_rs_02_drops_a_reply_after_the_screen_closes', async () => {
+		vi.useFakeTimers();
+		let closed = false;
+		const read = vi.fn(async () => {
+			closed = true;
+			return { state: 'done' as const };
+		});
+		const result = settle<{ state: 'pending' | 'done' }>({ state: 'pending' }, read, {
+			cancelled: () => closed
+		});
+		await vi.runAllTimersAsync();
+		expect(await result).toBeNull();
+		expect(read).toHaveBeenCalledTimes(1);
+	});
+
 	it('fr_rs_02_gives_up_after_the_timeout', async () => {
 		const read = async () => ({ state: 'pending' as const });
 		await expect(
