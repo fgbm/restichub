@@ -55,11 +55,17 @@ use windows_sys::Win32::System::SystemServices::{
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
+mod dacl;
 mod entry;
 mod holders;
 mod image;
 mod membership;
+mod sid;
 
+pub(crate) use sid::Sid;
+use sid::{is_trusted_sid, sid_from_string};
+
+use dacl::{first_foreign_grant, foreign, grants_user_read, remove_permits};
 pub(crate) use entry::{Entry, Exposure, Rights};
 pub(crate) use holders::holders;
 pub(crate) use image::open_running_image;
@@ -108,15 +114,6 @@ impl Tree {
     }
 }
 
-/// The security identifiers that may own or change the agent: SYSTEM, BUILTIN\Administrators and
-/// the TrustedInstaller service account that the Windows installer uses.
-const TRUSTED_SIDS: [&str; 3] = [
-    "S-1-5-18",
-    "S-1-5-32-544",
-    // The TrustedInstaller service account of the Windows installer.
-    "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
-];
-
 /// The rights that another account must not hold on the agent, on restic or on the identity
 /// directory: a change of the data, of the attributes, of the access control, or a delete.
 const AGENT_RIGHTS: u32 = FILE_WRITE_DATA
@@ -142,17 +139,6 @@ const PROGRAM_DIRECTORY_RIGHTS: u32 = PARENT_RIGHTS | FILE_ADD_FILE | FILE_ADD_S
 struct OwnedDescriptor(PSECURITY_DESCRIPTOR);
 
 impl Drop for OwnedDescriptor {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { LocalFree(self.0 as HLOCAL) };
-        }
-    }
-}
-
-/// Owns a security identifier and frees it on drop.
-struct OwnedSid(PSID);
-
-impl Drop for OwnedSid {
     fn drop(&mut self) {
         if !self.0.is_null() {
             unsafe { LocalFree(self.0 as HLOCAL) };
@@ -556,168 +542,6 @@ pub(crate) struct Grant {
     pub(crate) inherited: bool,
 }
 
-/// Returns the mask that a non-admin holds, or `None` when no entry grants it.
-///
-/// The mask is the granted part of `rights`, so a full control shows as `0x000d0156` against the
-/// agent rights: every right of [`AGENT_RIGHTS`].
-///
-/// A missing DACL grants everyone full access, so it gives [`u32::MAX`]. An allow entry of a type
-/// this module does not parse also gives [`u32::MAX`], because it may hold any right.
-fn first_foreign_grant(dacl: *mut ACL, rights: u32) -> Result<Option<u32>> {
-    Ok(match foreign(dacl, rights)? {
-        Foreign::Unknown => Some(u32::MAX),
-        Foreign::None => None,
-        Foreign::Grants(grants) => grants.first().map(|grant| grant.mask),
-    })
-}
-
-/// Walks the DACL for the allow entries of another account, with their trustee and origin.
-fn foreign(dacl: *mut ACL, rights: u32) -> Result<Foreign> {
-    if dacl.is_null() {
-        return Ok(Foreign::Unknown);
-    }
-    let mut size = ACL_SIZE_INFORMATION::default();
-    // SAFETY: the DACL is a valid ACL and the out parameter is a local.
-    let ok = unsafe {
-        GetAclInformation(
-            dacl,
-            std::ptr::addr_of_mut!(size).cast(),
-            u32::try_from(std::mem::size_of::<ACL_SIZE_INFORMATION>())
-                .context("the ACL size information is too large")?,
-            AclSizeInformation,
-        )
-    };
-    if ok == 0 {
-        bail!(
-            "cannot read an access control list: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-    let mapping = file_generic_mapping();
-    let mut grants = Vec::new();
-    for index in 0..size.AceCount {
-        let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
-        // SAFETY: the DACL is valid and the index is inside the list.
-        let ok = unsafe { GetAce(dacl, index, &mut ace) };
-        if ok == 0 || ace.is_null() {
-            bail!(
-                "cannot read an access control entry: {}",
-                std::io::Error::last_os_error()
-            );
-        }
-        // SAFETY: every entry starts with an ACE_HEADER.
-        let header = unsafe { *(ace as *const ACE_HEADER) };
-        // An inherit-only entry does not apply to the object itself.
-        if u32::from(header.AceFlags) & INHERIT_ONLY_ACE != 0 {
-            continue;
-        }
-        match u32::from(header.AceType) {
-            ACCESS_ALLOWED_ACE_TYPE => {
-                // SAFETY: the type byte says that the entry is an ACCESS_ALLOWED_ACE.
-                let allowed = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
-                let mut mask = allowed.Mask;
-                // SAFETY: the mapping is a valid file generic mapping.
-                unsafe { MapGenericMask(&mut mask, &mapping) };
-                let granted = mask & rights;
-                // SAFETY: SidStart is the first byte of the security identifier of the entry.
-                let sid = std::ptr::addr_of!(allowed.SidStart).cast::<core::ffi::c_void>() as PSID;
-                if granted != 0 && !is_trusted_sid(sid) {
-                    grants.push(Grant {
-                        sid: Sid::copy(sid).context("cannot copy a security identifier")?,
-                        mask: granted,
-                        inherited: u32::from(header.AceFlags) & INHERITED_ACE != 0,
-                    });
-                }
-            }
-            // An allow entry of a type this module does not parse may hold any right.
-            ACCESS_ALLOWED_OBJECT_ACE_TYPE
-            | ACCESS_ALLOWED_CALLBACK_ACE_TYPE
-            | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE => {
-                return Ok(Foreign::Unknown);
-            }
-            ACCESS_DENIED_ACE_TYPE
-            | ACCESS_DENIED_OBJECT_ACE_TYPE
-            | ACCESS_DENIED_CALLBACK_ACE_TYPE
-            | ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE
-            | SYSTEM_AUDIT_ACE_TYPE
-            | SYSTEM_AUDIT_OBJECT_ACE_TYPE
-            | SYSTEM_ALARM_ACE_TYPE
-            | SYSTEM_ALARM_OBJECT_ACE_TYPE
-            | SYSTEM_MANDATORY_LABEL_ACE_TYPE
-            | SYSTEM_RESOURCE_ATTRIBUTE_ACE_TYPE
-            | SYSTEM_SCOPED_POLICY_ID_ACE_TYPE => {}
-            // Unknown types fail closed.
-            _ => {
-                return Ok(Foreign::Unknown);
-            }
-        }
-    }
-    Ok(if grants.is_empty() {
-        Foreign::None
-    } else {
-        Foreign::Grants(grants)
-    })
-}
-
-/// Tells whether the DACL grants BUILTIN\Users the read and execute access that the program tree
-/// carries (ADR-0048).
-fn grants_user_read(dacl: *mut ACL) -> Result<bool> {
-    let Some(users) = sid_from_string("S-1-5-32-545") else {
-        bail!("cannot build the Users identifier");
-    };
-    if dacl.is_null() {
-        return Ok(false);
-    }
-    let mut size = ACL_SIZE_INFORMATION::default();
-    // SAFETY: the DACL is a valid ACL and the out parameter is a local.
-    let ok = unsafe {
-        GetAclInformation(
-            dacl,
-            std::ptr::addr_of_mut!(size).cast(),
-            u32::try_from(std::mem::size_of::<ACL_SIZE_INFORMATION>())
-                .context("the ACL size information is too large")?,
-            AclSizeInformation,
-        )
-    };
-    if ok == 0 {
-        bail!(
-            "cannot read an access control list: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-    let mapping = file_generic_mapping();
-    for index in 0..size.AceCount {
-        let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
-        // SAFETY: the DACL is valid and the index is inside the list.
-        let ok = unsafe { GetAce(dacl, index, &mut ace) };
-        if ok == 0 || ace.is_null() {
-            bail!(
-                "cannot read an access control entry: {}",
-                std::io::Error::last_os_error()
-            );
-        }
-        // SAFETY: every entry starts with an ACE_HEADER.
-        let header = unsafe { *(ace as *const ACE_HEADER) };
-        if u32::from(header.AceFlags) & INHERIT_ONLY_ACE != 0
-            || u32::from(header.AceType) != ACCESS_ALLOWED_ACE_TYPE
-        {
-            continue;
-        }
-        // SAFETY: the type byte says that the entry is an ACCESS_ALLOWED_ACE.
-        let allowed = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
-        let mut mask = allowed.Mask;
-        // SAFETY: the mapping is a valid file generic mapping.
-        unsafe { MapGenericMask(&mut mask, &mapping) };
-        // SAFETY: SidStart is the first byte of the security identifier of the entry.
-        let sid = std::ptr::addr_of!(allowed.SidStart).cast::<core::ffi::c_void>() as PSID;
-        // SAFETY: both pointers are valid security identifiers.
-        if unsafe { EqualSid(sid, users.0) } != 0 && mask & USER_READ == USER_READ {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// Gives Users the read and execute access on an entry of the program tree that another account
 /// cannot change, and returns `true` when it changed the entry (ADR-0048).
 ///
@@ -750,223 +574,6 @@ pub(crate) enum Removal {
     All,
     /// Only the copies that a parent directory passed down to a child.
     InheritedCopies,
-}
-
-/// Removes the allow entries of `trustees` from the object of `handle`, and keeps every other entry
-/// (ADR-0048).
-///
-/// The module rewrites the DACL instead of applying the descriptor of a whole tree, so an entry
-/// that the checks allow, such as a read for Users, stays. The DACL stays protected, as the agent
-/// makes it, so a new child inherits only the entries that remain.
-fn remove_permits(handle: HANDLE, trustees: &[Sid], removal: Removal) -> Result<bool> {
-    let mut dacl: *mut ACL = std::ptr::null_mut();
-    let mut raw: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-    // SAFETY: the handle is open with READ_CONTROL and the out parameters point to locals.
-    let status = unsafe {
-        GetSecurityInfo(
-            handle,
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            &mut dacl,
-            std::ptr::null_mut(),
-            &mut raw,
-        )
-    };
-    if status != ERROR_SUCCESS {
-        bail!(
-            "cannot read the access control: {}",
-            std::io::Error::from_raw_os_error(status as i32)
-        );
-    }
-    let _descriptor = OwnedDescriptor(raw);
-    if dacl.is_null() {
-        return Ok(false);
-    }
-    let mut size = ACL_SIZE_INFORMATION::default();
-    // SAFETY: the DACL is a valid ACL and the out parameter is a local.
-    let ok = unsafe {
-        GetAclInformation(
-            dacl,
-            std::ptr::addr_of_mut!(size).cast(),
-            u32::try_from(std::mem::size_of::<ACL_SIZE_INFORMATION>())
-                .context("the ACL size information is too large")?,
-            AclSizeInformation,
-        )
-    };
-    if ok == 0 {
-        bail!(
-            "cannot read an access control list: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-    let mut kept: Vec<Vec<u8>> = Vec::new();
-    let mut removed = false;
-    for index in 0..size.AceCount {
-        let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
-        // SAFETY: the DACL is valid and the index is inside the list.
-        let ok = unsafe { GetAce(dacl, index, &mut ace) };
-        if ok == 0 || ace.is_null() {
-            bail!(
-                "cannot read an access control entry: {}",
-                std::io::Error::last_os_error()
-            );
-        }
-        // SAFETY: every entry starts with an ACE_HEADER.
-        let header = unsafe { *(ace as *const ACE_HEADER) };
-        // An entry of a type this module does not parse is kept, so the checks keep their refusal.
-        if u32::from(header.AceType) == ACCESS_ALLOWED_ACE_TYPE {
-            // SAFETY: the type byte says that the entry is an ACCESS_ALLOWED_ACE.
-            let allowed = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
-            // SAFETY: SidStart is the first byte of the security identifier of the entry.
-            let sid = std::ptr::addr_of!(allowed.SidStart).cast::<core::ffi::c_void>() as PSID;
-            let inherited = u32::from(header.AceFlags) & INHERITED_ACE != 0;
-            let wanted = removal == Removal::All || inherited;
-            // SAFETY: both pointers are valid security identifiers.
-            if wanted
-                && trustees
-                    .iter()
-                    .any(|trustee| unsafe { EqualSid(sid, trustee.as_ptr()) } != 0)
-            {
-                removed = true;
-                continue;
-            }
-        }
-        // SAFETY: the header gives the length of this entry inside the DACL.
-        let mut bytes =
-            unsafe { std::slice::from_raw_parts(ace.cast::<u8>(), usize::from(header.AceSize)) }
-                .to_vec();
-        // `SetSecurityInfo` drops an inherited entry from a protected DACL, so a child that held
-        // only inherited entries would end with an empty DACL that denies SYSTEM too.
-        bytes[1] &= !(INHERITED_ACE as u8);
-        kept.push(bytes);
-    }
-    if !removed {
-        return Ok(false);
-    }
-    if kept.is_empty() {
-        // An empty DACL grants every account full control, so this module never writes one.
-        bail!("cannot remove the entry: no entry of the agent would stay");
-    }
-    let needed = std::mem::size_of::<ACL>() + kept.iter().map(Vec::len).sum::<usize>();
-    let capacity = usize::try_from(size.AclBytesInUse)
-        .unwrap_or(needed)
-        .max(needed);
-    // The ACL needs the alignment of its header, so the buffer counts in 32-bit units.
-    let mut buffer = vec![0u32; capacity.div_ceil(std::mem::size_of::<u32>())];
-    let acl = buffer.as_mut_ptr().cast::<ACL>();
-    let length = u32::try_from(buffer.len() * std::mem::size_of::<u32>())
-        .context("the access control list is too large")?;
-    // SAFETY: the buffer holds `length` bytes and is aligned for an ACL.
-    let ok = unsafe { InitializeAcl(acl, length, ACL_REVISION) };
-    if ok == 0 {
-        bail!(
-            "cannot build the access control list: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-    for entry in &kept {
-        let bytes = u32::try_from(entry.len()).context("the access control entry is too large")?;
-        // SAFETY: the ACL has room for each kept entry, and each entry is a valid ACE.
-        let ok = unsafe { AddAce(acl, ACL_REVISION, u32::MAX, entry.as_ptr().cast(), bytes) };
-        if ok == 0 {
-            bail!(
-                "cannot build the access control list: {}",
-                std::io::Error::last_os_error()
-            );
-        }
-    }
-    let info = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
-    // SAFETY: the handle is open with WRITE_DAC and the ACL stays alive for the call.
-    let status = unsafe {
-        SetSecurityInfo(
-            handle,
-            SE_FILE_OBJECT,
-            info,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            acl,
-            std::ptr::null_mut(),
-        )
-    };
-    if status != ERROR_SUCCESS {
-        bail!(
-            "cannot set the access control: {}",
-            std::io::Error::from_raw_os_error(status as i32)
-        );
-    }
-    Ok(true)
-}
-
-/// A security identifier that the module owns, copied out of a DACL.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Sid(Vec<u8>);
-
-impl Sid {
-    fn copy(sid: PSID) -> Result<Self> {
-        if sid.is_null() {
-            bail!("an access control entry holds no security identifier");
-        }
-        // SAFETY: the caller passes a security identifier of a valid DACL.
-        let length = unsafe { GetLengthSid(sid) };
-        if length == 0 {
-            bail!("an access control entry holds no security identifier");
-        }
-        // SAFETY: the length belongs to this identifier and the pointer is valid for it.
-        let bytes = unsafe { std::slice::from_raw_parts(sid.cast::<u8>(), length as usize) };
-        Ok(Self(bytes.to_vec()))
-    }
-
-    pub(crate) fn as_ptr(&self) -> PSID {
-        self.0.as_ptr().cast_mut().cast()
-    }
-
-    /// Gives the form `S-1-5-21-…`.
-    pub(crate) fn text(&self) -> Option<String> {
-        let mut raw: *mut u16 = std::ptr::null_mut();
-        // SAFETY: the identifier is valid and the out parameter is a local.
-        let ok = unsafe { ConvertSidToStringSidW(self.as_ptr(), &mut raw) };
-        if ok == 0 || raw.is_null() {
-            return None;
-        }
-        let mut length = 0usize;
-        // SAFETY: the string ends with a NUL.
-        while unsafe { *raw.add(length) } != 0 {
-            length += 1;
-        }
-        // SAFETY: the range is inside the string that the call allocated.
-        let text = unsafe { std::slice::from_raw_parts(raw, length) };
-        let text = String::from_utf16(text).ok();
-        // SAFETY: the string comes from the call above and is freed once.
-        unsafe { LocalFree(raw as HLOCAL) };
-        text
-    }
-}
-
-fn is_trusted_sid(sid: PSID) -> bool {
-    for text in TRUSTED_SIDS {
-        let Some(trusted) = sid_from_string(text) else {
-            continue;
-        };
-        // SAFETY: both pointers are valid security identifiers.
-        if unsafe { EqualSid(sid, trusted.0) } != 0 {
-            return true;
-        }
-    }
-    false
-}
-
-fn sid_from_string(text: &str) -> Option<OwnedSid> {
-    let wide = wide_string(text);
-    let mut sid: PSID = std::ptr::null_mut();
-    // SAFETY: the text is a null-terminated UTF-16 string and the out parameter is a local.
-    let ok = unsafe { ConvertStringSidToSidW(wide.as_ptr(), &mut sid) };
-    if ok == 0 || sid.is_null() {
-        None
-    } else {
-        Some(OwnedSid(sid))
-    }
 }
 
 /// The file generic mapping, so a generic right is tested with the file access rights.
@@ -1005,11 +612,25 @@ fn apply_descriptor(path: &Path, sddl: &str) -> Result<()> {
     let mut owner: PSID = std::ptr::null_mut();
     let mut defaulted = 0;
     // SAFETY: the descriptor is a valid security descriptor.
-    unsafe { GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted) };
+    if unsafe { GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted) } == 0 {
+        return Err(std::io::Error::last_os_error())
+            .context("cannot read the security descriptor owner");
+    }
+    if owner.is_null() {
+        bail!(
+            "the security descriptor of {} holds no owner",
+            path.display()
+        );
+    }
     let mut present = 0;
     let mut dacl: *mut ACL = std::ptr::null_mut();
     // SAFETY: the descriptor is a valid security descriptor.
-    unsafe { GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted) };
+    if unsafe { GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted) }
+        == 0
+    {
+        return Err(std::io::Error::last_os_error())
+            .context("cannot read the DACL of the security descriptor");
+    }
     if present == 0 || dacl.is_null() {
         bail!(
             "the security descriptor of {} holds no DACL",

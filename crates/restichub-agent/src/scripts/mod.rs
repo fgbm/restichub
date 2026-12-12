@@ -367,6 +367,7 @@ impl Scratch {
     }
 
     /// The random part of the directory name, which also names the transient unit (ADR-0053).
+    #[cfg(target_os = "linux")]
     fn random(&self) -> &str {
         self.path
             .file_name()
