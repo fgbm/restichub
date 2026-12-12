@@ -189,9 +189,9 @@ pub async fn handle_step_result(
     if refused_before(state, agent, job_id) {
         return WriteOutcome::Ignored;
     }
-    let Some(step) = step_of(result) else {
+    if step_status(result).is_none() {
         return WriteOutcome::Ignored;
-    };
+    }
     let cutoff = write_cutoff(state);
     let now = state.auth().clock.now();
     let Some(mut tx) = state.db().begin_tenant_or_log(tenant, "step result").await else {
@@ -202,7 +202,14 @@ pub async fn handle_step_result(
         else {
             return Ok(false);
         };
-        store_step(&mut tx, &job, result, &step, now).await
+        store_steps(
+            &mut tx,
+            &job,
+            &result.job_id,
+            std::slice::from_ref(result),
+            now,
+        )
+        .await
     }
     .await;
     let written = finish(tx, outcome, job_id, "step result").await;
@@ -212,24 +219,43 @@ pub async fn handle_step_result(
     written
 }
 
-async fn store_step(
+async fn store_steps(
     tx: &mut restichub_db::TenantTx<'_>,
     job: &Job,
-    result: &StepResult,
-    step: &JobStep,
+    job_id: &str,
+    steps: &[StepResult],
     now: OffsetDateTime,
 ) -> Result<bool, restichub_db::DbError> {
-    if !job_steps::upsert(tx, job.id, step).await? {
-        return Ok(false);
-    }
-    if step.status == StepStatus::Success {
-        browse::store_listing(tx, job, result.output.as_ref(), now).await?;
+    let mut marks = crate::queue::stale::StepMarks::default();
+    let mut full = false;
+    let mut stored = false;
+    for result in steps {
+        if result.job_id != job_id {
+            continue;
+        }
+        let Some(status) = step_status(result) else {
+            continue;
+        };
+        // The last prune can follow more forget steps than the history holds (ADR-0034).
+        marks.include(result);
+        if full {
+            continue;
+        }
+        let step = step_of(result, status);
+        if !job_steps::upsert(tx, job.id, &step).await? {
+            full = true;
+            continue;
+        }
+        stored = true;
+        if step.status == StepStatus::Success {
+            browse::store_listing(tx, job, result.output.as_ref(), now).await?;
+        }
     }
     // A replay must not put a cleared lock back on a finished job (AC-SC-06).
     if matches!(job.status, JobStatus::Sent | JobStatus::Running) {
-        crate::queue::stale::mark_step(tx, job.id, result, now).await?;
+        stored |= marks.store(tx, job.id, now).await?;
     }
-    Ok(true)
+    Ok(stored)
 }
 
 /// Why the control plane never stores a log chunk (FR-LG-07).
@@ -323,16 +349,7 @@ pub async fn handle_job_result_data(
         else {
             return Ok(false);
         };
-        for result_step in &result.steps {
-            if result_step.job_id != result.job_id {
-                continue;
-            }
-            if let Some(step) = step_of(result_step)
-                && !store_step(&mut tx, &job, result_step, &step, now).await?
-            {
-                break;
-            }
-        }
+        store_steps(&mut tx, &job, &result.job_id, &result.steps, now).await?;
         job_steps::delete_progress(&mut tx, job_id).await?;
         Ok(true)
     }
@@ -529,12 +546,11 @@ fn chunk_of(chunk: &LogChunk) -> Result<NewChunk, ChunkRefusal> {
     })
 }
 
-/// Converts a step result of the agent to the stored form. `None` for an invalid result.
-fn step_of(result: &StepResult) -> Option<JobStep> {
+fn step_status(result: &StepResult) -> Option<StepStatus> {
     if !valid_step_id(&result.step_id) {
         return None;
     }
-    let status = match ProtoStepStatus::try_from(result.status).ok()? {
+    Some(match ProtoStepStatus::try_from(result.status).ok()? {
         ProtoStepStatus::Success => StepStatus::Success,
         ProtoStepStatus::Warning => StepStatus::Warning,
         ProtoStepStatus::Retry => StepStatus::Retry,
@@ -543,12 +559,15 @@ fn step_of(result: &StepResult) -> Option<JobStep> {
         ProtoStepStatus::Failed => StepStatus::Failed,
         ProtoStepStatus::Skipped => StepStatus::Skipped,
         ProtoStepStatus::Unspecified => return None,
-    };
+    })
+}
+
+fn step_of(result: &StepResult, status: StepStatus) -> JobStep {
     let (error_code, error_params) = match &result.error {
         Some(error) => error_of(error),
         None => (None, BTreeMap::new()),
     };
-    Some(JobStep {
+    JobStep {
         step_id: result.step_id.clone(),
         status,
         exit_code: result.exit_code,
@@ -558,7 +577,7 @@ fn step_of(result: &StepResult) -> Option<JobStep> {
         error_params,
         possible_stale_lock: result.possible_stale_lock,
         output: output_of(result.output.as_ref()),
-    })
+    }
 }
 
 fn error_of(error: &ErrorDetail) -> (Option<String>, BTreeMap<String, String>) {
@@ -745,6 +764,6 @@ mod tests {
             step_id: "backup".to_owned(),
             ..StepResult::default()
         };
-        assert!(step_of(&result).is_none());
+        assert!(step_status(&result).is_none());
     }
 }

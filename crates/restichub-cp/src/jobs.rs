@@ -737,7 +737,7 @@ pub async fn handle_job_result(
     // Restic exit code 11 is a held lock, not a failure: the job returns to the queue as a new job
     // or, after the last retry, to the dead-letter status (FR-SC-05). The agent reports the lock on
     // the step, and the job result of a stopped job has the status `failed`, so the step result
-    // marks the row (see `queue::stale::mark_step`).
+    // marks the row (see `queue::stale::StepMarks`).
     let lock_held = outcome.result_code == JobResultCode::RepositoryLocked
         || (job.lock_reported && outcome.result_code == JobResultCode::Failed)
         || result.status == StepStatus::Retry as i32;

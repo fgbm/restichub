@@ -218,22 +218,38 @@ pub async fn fail_unlisted_running(
     }
 }
 
-pub(crate) async fn mark_step(
-    tx: &mut TenantTx<'_>,
-    job_id: JobId,
-    result: &StepResult,
-    now: OffsetDateTime,
-) -> Result<(), DbError> {
-    if result.status == StepStatus::Retry as i32 {
-        queue_repo::note_lock_reported(tx, job_id).await?;
+#[derive(Default)]
+pub(crate) struct StepMarks {
+    lock_reported: bool,
+    stale_lock: bool,
+    empty_forget: bool,
+}
+
+impl StepMarks {
+    pub(crate) fn include(&mut self, result: &StepResult) {
+        self.lock_reported |= result.status == StepStatus::Retry as i32;
+        self.stale_lock |= result.possible_stale_lock;
+        self.empty_forget |= selected_nothing(result);
     }
-    if result.possible_stale_lock {
-        queue_repo::note_stale_lock(tx, job_id, now).await?;
+
+    pub(crate) async fn store(
+        self,
+        tx: &mut TenantTx<'_>,
+        job_id: JobId,
+        now: OffsetDateTime,
+    ) -> Result<bool, DbError> {
+        let mut stored = false;
+        if self.lock_reported {
+            stored |= queue_repo::note_lock_reported(tx, job_id).await?;
+        }
+        if self.stale_lock {
+            stored |= queue_repo::note_stale_lock(tx, job_id, now).await?;
+        }
+        if self.empty_forget {
+            stored |= queue_repo::note_empty_forget(tx, job_id).await?;
+        }
+        Ok(stored)
     }
-    if selected_nothing(result) {
-        queue_repo::note_empty_forget(tx, job_id).await?;
-    }
-    Ok(())
 }
 
 /// True for a successful `forget` step whose result holds no snapshot. A truncated result and a

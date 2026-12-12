@@ -4,7 +4,8 @@ mod common;
 mod queue_support;
 
 use queue_support::{Env, test_queue};
-use restichub_cp::job_data::{WriteOutcome, handle_job_result_data};
+use restichub_cp::job_data::{WriteOutcome, handle_job_result_data, handle_step_result};
+use restichub_db::job_steps::MAX_STEPS_PER_JOB;
 use restichub_db::{AgentId, JobKind};
 use restichub_proto::agent::v1::{
     ForgetResult, JobResult, SnapshotList, StepResult, StepStatus, step_result::Output,
@@ -114,6 +115,72 @@ async fn ac_rs_01_the_final_result_stores_only_the_listing_of_its_job() {
         tx.commit().await.expect("commit");
         assert_eq!(count, expected);
         step.job_id = job.to_string();
+    }
+    env.db.cleanup().await;
+}
+
+#[tokio::test]
+async fn ac_sc_06_prune_marks_a_lock_even_after_the_step_limit() {
+    let Some(db) = common::test_db().await else {
+        return;
+    };
+    let env = Env::start(db, test_queue()).await;
+    let agent = env.connect_agent("retention").await;
+    let repo = env.create_repository(agent.id, "pw").await;
+    for live in [true, false] {
+        for count in [
+            MAX_STEPS_PER_JOB - 1,
+            MAX_STEPS_PER_JOB,
+            MAX_STEPS_PER_JOB + 1,
+        ] {
+            let job = running(&env, agent.id, repo, JobKind::Forget).await;
+            let mut steps: Vec<_> = (1..=count)
+                .map(|index| StepResult {
+                    job_id: job.to_string(),
+                    step_id: format!("forget-{index}"),
+                    status: StepStatus::Success as i32,
+                    ..StepResult::default()
+                })
+                .collect();
+            let prune = StepResult {
+                job_id: job.to_string(),
+                step_id: "prune".into(),
+                status: StepStatus::Failed as i32,
+                possible_stale_lock: true,
+                ..StepResult::default()
+            };
+            if live {
+                for step in &steps {
+                    let outcome = handle_step_result(&env.state, env.tenant, agent.id, step).await;
+                    assert_ne!(outcome, WriteOutcome::Transient);
+                }
+                let outcome = handle_step_result(&env.state, env.tenant, agent.id, &prune).await;
+                assert_eq!(outcome, WriteOutcome::Stored);
+            } else {
+                steps.push(prune);
+                deliver(&env, agent.id, job, steps).await;
+            }
+            let mut tx = env.scoped().await;
+            let flags: (bool, i64) = sqlx::query_as(
+                "SELECT stale_lock_since IS NOT NULL, \
+                (SELECT count(*) FROM job_steps WHERE job_id = $1) FROM jobs WHERE id = $1",
+            )
+            .bind(job)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("read the mark and the number of steps");
+            assert_eq!(
+                flags,
+                (true, MAX_STEPS_PER_JOB),
+                "live={live}, forget={count}"
+            );
+            sqlx::query("UPDATE jobs SET status = 'failed', finished_at = now() WHERE id = $1")
+                .bind(job)
+                .execute(&mut *tx)
+                .await
+                .expect("end the exclusive job");
+            tx.commit().await.expect("commit");
+        }
     }
     env.db.cleanup().await;
 }
