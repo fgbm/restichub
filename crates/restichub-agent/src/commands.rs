@@ -29,7 +29,8 @@ pub const EXIT_NO_IDENTITY: u8 = 78;
 /// Tells whether the service stopped for a reason that only an administrator can fix.
 #[must_use]
 pub fn needs_administrator(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<NoIdentity>().is_some()
+    error.is::<crate::journal::DamagedJournal>()
+        || error.downcast_ref::<NoIdentity>().is_some()
         || error.downcast_ref::<UnsafeIdentity>().is_some()
         || error.downcast_ref::<NoRestic>().is_some()
         || error.downcast_ref::<UnsafeProgram>().is_some()

@@ -79,6 +79,8 @@ The directory holds these files:
 - `signing-key-updates.json`: the signed key updates that the agent accepted. The agent verifies a job after a key rotation with this chain.
 - `job-journal.json`: the accepted and completed jobs. A job that the control plane delivers again does not run a second time.
 
+If the agent cannot parse `job-journal.json`, the service stops with exit code 78. Do not delete the file. Keep the damaged file for inspection. Before the service starts, an administrator must restore the journal with all accepted jobs. If a job is missing from the journal, the agent can run it again.
+
 An empty lock file keeps two agent processes from changing the identity at the same time: `/etc/restichub-agent/identity.lock` on Linux and `%ProgramData%\ResticHub\Agent.lock` on Windows.
 
 The token never reaches a file and never reaches a log.
