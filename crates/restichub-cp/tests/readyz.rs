@@ -11,16 +11,18 @@ use restichub_db::test_util::test_database;
 use std::time::Duration;
 use tower::ServiceExt;
 
+async fn ready(app: axum::Router) -> Result<StatusCode, Box<dyn std::error::Error>> {
+    let request = Request::builder().uri("/readyz").body(Body::empty())?;
+    Ok(app.oneshot(request).await?.status())
+}
+
 #[tokio::test]
 async fn ac_nfr_11_readyz_is_ready_with_a_database() -> Result<(), Box<dyn std::error::Error>> {
     let Some(database) = test_database().await else {
         return Ok(());
     };
     let app = router(AppState::new(database.database().clone()));
-    let response = app
-        .oneshot(Request::builder().uri("/readyz").body(Body::empty())?)
-        .await?;
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(ready(app).await?, StatusCode::OK);
     database.cleanup().await;
     Ok(())
 }
@@ -38,11 +40,6 @@ async fn ac_nfr_11_readyz_fails_while_a_background_task_is_failing()
     });
     let app =
         router(AppState::new(database.database().clone()).with_supervisor(supervisor.clone()));
-    let ready = |app: axum::Router| async move {
-        let request = Request::builder().uri("/readyz").body(Body::empty())?;
-        let response = app.oneshot(request).await?;
-        Ok::<_, Box<dyn std::error::Error>>(response.status())
-    };
     assert_eq!(ready(app.clone()).await?, StatusCode::OK);
 
     supervisor.spawn_loop("broken_loop", |_| async { panic!("the loop breaks") });
@@ -54,6 +51,58 @@ async fn ac_nfr_11_readyz_fails_while_a_background_task_is_failing()
     .await?;
 
     assert_eq!(ready(app).await?, StatusCode::SERVICE_UNAVAILABLE);
+    database.cleanup().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn ac_nfr_11_readyz_recovers_after_a_blocked_scheduler_pass()
+-> Result<(), Box<dyn std::error::Error>> {
+    let Some(database) = test_database().await else {
+        return Ok(());
+    };
+    let state = AppState::new(database.database().clone());
+    let app = router(state.clone());
+    let mut blocker = database.owner_pool().begin().await?;
+    sqlx::query("LOCK TABLE tenants IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let scheduler = restichub_cp::scheduler::spawn(
+        state.supervisor(),
+        state.db().clone(),
+        state.auth().clock.clone(),
+        Duration::from_millis(100),
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'tenants'::regclass
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
+        )
+        .fetch_one(&mut *blocker)
+        .await?
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<_, sqlx::Error>(())
+    })
+    .await??;
+    assert_eq!(ready(app.clone()).await?, StatusCode::OK);
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    assert!(state.db().is_ready().await);
+    assert_eq!(state.supervisor().failing(), ["scheduler"]);
+    assert_eq!(ready(app.clone()).await?, StatusCode::SERVICE_UNAVAILABLE);
+
+    blocker.commit().await?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !state.supervisor().failing().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert_eq!(ready(app).await?, StatusCode::OK);
+    scheduler.abort();
     database.cleanup().await;
     Ok(())
 }
