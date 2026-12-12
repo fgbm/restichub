@@ -182,7 +182,12 @@ impl Jobs {
         cache: PathBuf,
         dir: &Path,
     ) -> Result<Self> {
-        let mut journal = FileJournal::load(dir.join(JOURNAL_FILE))?;
+        let mut journal = FileJournal::load(dir.join(JOURNAL_FILE)).inspect_err(|error| {
+            // The Windows service reports exit code 78 without logging the refusal again.
+            if error.is::<crate::journal::DamagedJournal>() {
+                tracing::error!("{error}");
+            }
+        })?;
         journal.prune(now_timestamp());
         // No job of this process runs yet, so an entry without a result belongs to the process
         // that ended before this start (FR-IN-08).
