@@ -11,9 +11,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 
-use crate::restic_release::{ResticSource, VerifiedRelease, check_supported, hex};
+use crate::restic_release::{ResticSource, VerifiedRelease, check_supported};
 
 pub(crate) const RECORD_FILE: &str = "restic.json";
 
@@ -187,11 +186,8 @@ impl Layout {
     ) -> Result<()> {
         crate::paths::create_program_file(staging, &release.binary)?;
         make_executable(staging)?;
-        let written = std::fs::read(staging)
-            .with_context(|| format!("cannot read back {}", staging.display()))?;
-        if hex(&Sha256::digest(&written)) != release.sha256 {
-            bail!("the staged restic differs from the verified one");
-        }
+        crate::restic::check_hash(staging, &release.sha256)
+            .context("cannot verify the staged restic")?;
         let printed = probe(staging).context("the downloaded restic does not run")?;
         if printed != release.version {
             bail!(
@@ -317,6 +313,8 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+    use crate::restic_release::hex;
+    use sha2::{Digest as _, Sha256};
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
