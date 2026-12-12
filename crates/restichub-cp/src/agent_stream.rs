@@ -1238,16 +1238,7 @@ async fn handle_message(
                 &result,
             )
             .await;
-            // The marks of the lock flags go in a second transaction; its failure loses them as
-            // well, so it closes the stream like a failed step write (FR-PR-07).
-            let marked = crate::queue::stale::handle_step_result(
-                state,
-                identity.tenant,
-                identity.agent,
-                &result,
-            )
-            .await;
-            return stored == WriteOutcome::Transient || marked == WriteOutcome::Transient;
+            return stored == WriteOutcome::Transient;
         }
         Some(agent_message::Payload::StepProgress(progress)) => {
             crate::job_data::handle_progress(state, identity.tenant, identity.agent, &progress)

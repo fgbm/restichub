@@ -136,7 +136,7 @@ async fn write_progress(state: &AppState, job_id: JobId, update: &ProgressUpdate
             job_id,
             update.agent,
             cutoff,
-            "step_progress",
+            DataKind::Progress,
         )
         .await?;
         if owned.is_none() {
@@ -198,15 +198,11 @@ pub async fn handle_step_result(
         return WriteOutcome::Transient;
     };
     let outcome = async {
-        let Some(job) = owned_job(state, &mut tx, job_id, agent, cutoff, "step_result").await?
+        let Some(job) = owned_job(state, &mut tx, job_id, agent, cutoff, DataKind::Step).await?
         else {
             return Ok(false);
         };
-        job_steps::upsert(&mut tx, job_id, &step).await?;
-        if step.status == StepStatus::Success {
-            browse::store_listing(&mut tx, &job, result.output.as_ref(), now).await?;
-        }
-        Ok(true)
+        store_step(&mut tx, &job, result, &step, now).await
     }
     .await;
     let written = finish(tx, outcome, job_id, "step result").await;
@@ -214,6 +210,26 @@ pub async fn handle_step_result(
         state.events().job_progress(tenant, job_id);
     }
     written
+}
+
+async fn store_step(
+    tx: &mut restichub_db::TenantTx<'_>,
+    job: &Job,
+    result: &StepResult,
+    step: &JobStep,
+    now: OffsetDateTime,
+) -> Result<bool, restichub_db::DbError> {
+    if !job_steps::upsert(tx, job.id, step).await? {
+        return Ok(false);
+    }
+    if step.status == StepStatus::Success {
+        browse::store_listing(tx, job, result.output.as_ref(), now).await?;
+    }
+    // A replay must not put a cleared lock back on a finished job (AC-SC-06).
+    if matches!(job.status, JobStatus::Sent | JobStatus::Running) {
+        crate::queue::stale::mark_step(tx, job.id, result, now).await?;
+    }
+    Ok(true)
 }
 
 /// Why the control plane never stores a log chunk (FR-LG-07).
@@ -293,13 +309,8 @@ pub async fn handle_job_result_data(
     if refused_before(state, agent, job_id) {
         return WriteOutcome::Ignored;
     }
-    // Only a job that takes writes now keeps its steps and log tail. A queued or a foreign job
-    // gets nothing here; a database error reaches `handle_job_result` next and closes the stream
-    // (FR-PR-07).
-    if !job_is_owned(state, tenant, agent, job_id, "job_result").await {
-        return WriteOutcome::Ignored;
-    }
-    state.progress_throttle().forget((agent, job_id));
+    let now = state.auth().clock.now();
+    let cutoff = write_cutoff(state);
     let Some(mut tx) = state
         .db()
         .begin_tenant_or_log(tenant, "job result data")
@@ -308,18 +319,29 @@ pub async fn handle_job_result_data(
         return WriteOutcome::Transient;
     };
     let outcome = async {
-        for step in result.steps.iter().filter_map(step_of) {
-            if !job_steps::upsert(&mut tx, job_id, &step).await? {
+        let Some(job) = owned_job(state, &mut tx, job_id, agent, cutoff, DataKind::Result).await?
+        else {
+            return Ok(false);
+        };
+        for result_step in &result.steps {
+            if result_step.job_id != result.job_id {
+                continue;
+            }
+            if let Some(step) = step_of(result_step)
+                && !store_step(&mut tx, &job, result_step, &step, now).await?
+            {
                 break;
             }
         }
-        job_steps::delete_progress(&mut tx, job_id).await
+        job_steps::delete_progress(&mut tx, job_id).await?;
+        Ok(true)
     }
     .await;
-    let written = finish(tx, outcome.map(|()| true), job_id, "job result data").await;
+    let written = finish(tx, outcome, job_id, "job result data").await;
     if written != WriteOutcome::Stored {
         return written;
     }
+    state.progress_throttle().forget((agent, job_id));
 
     let store = DatabaseLogStore::new(state.db().clone());
     for chunk in result
@@ -346,16 +368,6 @@ enum Ownership {
     Refused,
     /// The job may take writes later, or the database did not answer.
     Retry,
-}
-
-async fn job_is_owned(
-    state: &AppState,
-    tenant: TenantId,
-    agent: AgentId,
-    job: JobId,
-    kind: &'static str,
-) -> bool {
-    ownership(state, tenant, agent, job, kind).await == Ownership::Owned
 }
 
 async fn ownership(
@@ -425,6 +437,23 @@ fn write_cutoff(state: &AppState) -> OffsetDateTime {
     state.auth().clock.now() - time::Duration::days(i64::from(state.log_retention_days()))
 }
 
+#[derive(Clone, Copy)]
+enum DataKind {
+    Progress,
+    Step,
+    Result,
+}
+
+impl DataKind {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Progress => "step_progress",
+            Self::Step => "step_result",
+            Self::Result => "job_result",
+        }
+    }
+}
+
 /// Reads the job when it belongs to the agent, has left the queue and takes writes.
 ///
 /// A message for the job of another agent, or for a job that the control plane has not sent yet,
@@ -436,11 +465,15 @@ async fn owned_job(
     job: JobId,
     agent: AgentId,
     cutoff: OffsetDateTime,
-    kind: &'static str,
+    kind: DataKind,
 ) -> Result<Option<Job>, restichub_db::DbError> {
-    let found = job_repo::get(tx, job).await?;
+    let found = match kind {
+        // The progress write takes its own share lock. Only results can change lock marks.
+        DataKind::Progress => job_repo::get(tx, job).await?,
+        DataKind::Step | DataKind::Result => job_repo::get_for_update(tx, job).await?,
+    };
     if let Some(refusal) = refusal_of(found.as_ref(), agent) {
-        refusal_audit::refused_message(state, tx, agent, job, kind, refusal).await?;
+        refusal_audit::refused_message(state, tx, agent, job, kind.message(), refusal).await?;
     }
     let ownership = classify(found.as_ref(), agent, cutoff);
     if ownership == Ownership::Refused {
