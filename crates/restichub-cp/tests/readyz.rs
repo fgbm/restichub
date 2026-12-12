@@ -56,6 +56,42 @@ async fn ac_nfr_11_readyz_fails_while_a_background_task_is_failing()
 }
 
 #[tokio::test]
+async fn ac_nfr_11_a_failed_tenant_query_fails_the_scheduler_pass()
+-> Result<(), Box<dyn std::error::Error>> {
+    let Some(database) = test_database().await else {
+        return Ok(());
+    };
+    let state = AppState::new(database.database().clone());
+    let mut tx = state.db().begin_platform().await?;
+    restichub_db::tenants::create(&mut tx, "scheduled").await?;
+    tx.commit().await?;
+    let pass = || restichub_cp::scheduler::run_once(state.db(), state.auth().clock.as_ref());
+    pass().await?;
+    sqlx::query("ALTER TABLE plans RENAME TO unavailable_plans")
+        .execute(database.owner_pool())
+        .await?;
+    assert!(state.db().is_ready().await);
+    pass()
+        .await
+        .expect_err("the scheduler cannot read the plans");
+    sqlx::query("ALTER TABLE unavailable_plans RENAME TO plans")
+        .execute(database.owner_pool())
+        .await?;
+    sqlx::query("ALTER TABLE maintenance_schedules RENAME TO unavailable_schedules")
+        .execute(database.owner_pool())
+        .await?;
+    pass()
+        .await
+        .expect_err("the scheduler cannot read the maintenance schedules");
+    sqlx::query("ALTER TABLE unavailable_schedules RENAME TO maintenance_schedules")
+        .execute(database.owner_pool())
+        .await?;
+    pass().await?;
+    database.cleanup().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn ac_nfr_11_readyz_recovers_after_a_blocked_scheduler_pass()
 -> Result<(), Box<dyn std::error::Error>> {
     let Some(database) = test_database().await else {
