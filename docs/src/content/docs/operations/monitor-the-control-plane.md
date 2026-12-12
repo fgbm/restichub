@@ -18,6 +18,10 @@ If a task panics or stops, the supervisor writes an `ERROR` line with the task n
 
 While a task is failing, `/readyz` answers `503`. A restarted task counts as healthy after it has run for 60 seconds without a stop. A task that runs once an hour runs its pass at once after a restart, so a pass that always breaks keeps `/readyz` at `503`.
 
+If a periodic task hangs or each pass fails, `/readyz` also returns `503` after a time limit. The limit is five intervals of the task or 60 seconds, whichever is longer. The time starts when the task starts or when the last successful pass ends. A pass with no work also counts as a successful pass.
+
+The supervisor does not restart a task that hangs. In single mode, check the `restichub_background_pass_age_seconds` metric. The `task` label gives the name of the task.
+
 ## Choose the endpoint
 
 - Use `/readyz` in an external monitor. The control plane does not alert about itself. A monitor that polls `/readyz` once a minute shows a failing task.

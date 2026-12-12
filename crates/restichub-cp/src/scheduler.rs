@@ -221,7 +221,7 @@ pub fn spawn(
     clock: Arc<dyn Clock>,
     interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    supervisor.spawn_loop("scheduler", move |start| {
+    supervisor.spawn_periodic("scheduler", interval, move |start, progress| {
         let (db, clock) = (db.clone(), clock.clone());
         async move {
             let mut ticker = tokio::time::interval(interval);
@@ -230,6 +230,8 @@ pub fn spawn(
                 ticker.tick().await;
                 if let Err(error) = run_once(&db, clock.as_ref()).await {
                     tracing::warn!(%error, "the scheduler pass failed");
+                } else {
+                    progress.completed();
                 }
             }
         }

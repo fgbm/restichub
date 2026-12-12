@@ -1387,7 +1387,7 @@ pub async fn sweep_revoked(state: &AppState) {
 /// Starts the periodic revocation sweep of the streams of this instance (FR-ID-04).
 pub fn spawn_revocation_sweep(state: AppState, interval: Duration) -> tokio::task::JoinHandle<()> {
     let supervisor = state.supervisor().clone();
-    supervisor.spawn_loop("revocation_sweep", move |start| {
+    supervisor.spawn_periodic("revocation_sweep", interval, move |start, progress| {
         let state = state.clone();
         async move {
             let mut ticker = tokio::time::interval(interval);
@@ -1399,6 +1399,7 @@ pub fn spawn_revocation_sweep(state: AppState, interval: Duration) -> tokio::tas
                 if let Some(signing) = state.job_signing() {
                     signing.announce_remote_change(state.db()).await;
                 }
+                progress.completed();
             }
         }
     })
@@ -1442,7 +1443,7 @@ pub fn spawn_last_seen_flush(
     clock: Arc<dyn crate::clock::Clock>,
     interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    supervisor.spawn_loop("last_seen_flush", move |start| {
+    supervisor.spawn_periodic("last_seen_flush", interval, move |start, progress| {
         let (db, registry, clock) = (db.clone(), registry.clone(), clock.clone());
         async move {
             let mut ticker = tokio::time::interval(interval);
@@ -1450,6 +1451,7 @@ pub fn spawn_last_seen_flush(
             loop {
                 ticker.tick().await;
                 flush_last_seen(&db, &registry, clock.now()).await;
+                progress.completed();
             }
         }
     })

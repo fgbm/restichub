@@ -697,7 +697,7 @@ pub(crate) async fn healthz() -> &'static str {
     path = "/readyz",
     responses(
         (status = 200, description = "The database is ready and no background task is failing."),
-        (status = 503, description = "The database is not ready, or a background task stopped and has not run for a stable period since its restart.")
+        (status = 503, description = "The database is not ready, a background task has not recovered after a stop, or a periodic task is overdue.")
     )
 )]
 pub(crate) async fn readyz(State(state): State<AppState>) -> Response {

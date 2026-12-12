@@ -250,7 +250,7 @@ pub fn spawn_retention(
 ) -> tokio::task::JoinHandle<()> {
     let store = DatabaseLogStore::new(db.clone());
     let retention = time::Duration::days(i64::from(retention_days));
-    supervisor.spawn_loop("log_retention", move |_| {
+    supervisor.spawn_periodic("log_retention", interval, move |_, progress| {
         let (db, store, clock) = (db.clone(), store.clone(), clock.clone());
         async move {
             let mut ticker = tokio::time::interval(interval);
@@ -258,6 +258,8 @@ pub fn spawn_retention(
                 ticker.tick().await;
                 if let Err(error) = sweep(&db, &store, retention, clock.now()).await {
                     tracing::warn!(%error, "the log retention sweep failed");
+                } else {
+                    progress.completed();
                 }
             }
         }

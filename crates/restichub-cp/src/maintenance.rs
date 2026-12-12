@@ -123,19 +123,25 @@ pub fn spawn_signing_key_retirement(
     clock: Arc<dyn Clock>,
     interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    supervisor.spawn_loop("signing_key_retirement", move |start| {
-        let (db, signing, clock) = (db.clone(), signing.clone(), clock.clone());
-        async move {
-            let mut ticker = tokio::time::interval(interval);
-            start.skip_first_tick(&mut ticker).await;
-            loop {
-                ticker.tick().await;
-                if let Err(error) = retire_signing_keys(&db, &signing, clock.as_ref()).await {
-                    tracing::warn!(%error, "the job signing key retirement failed");
+    supervisor.spawn_periodic(
+        "signing_key_retirement",
+        interval,
+        move |start, progress| {
+            let (db, signing, clock) = (db.clone(), signing.clone(), clock.clone());
+            async move {
+                let mut ticker = tokio::time::interval(interval);
+                start.skip_first_tick(&mut ticker).await;
+                loop {
+                    ticker.tick().await;
+                    if let Err(error) = retire_signing_keys(&db, &signing, clock.as_ref()).await {
+                        tracing::warn!(%error, "the job signing key retirement failed");
+                    } else {
+                        progress.completed();
+                    }
                 }
             }
-        }
-    })
+        },
+    )
 }
 
 /// Moves the overdue jobs of every tenant to `expired`.
@@ -180,7 +186,7 @@ pub fn spawn_job_expiry(
     clock: Arc<dyn Clock>,
     interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    supervisor.spawn_loop("job_expiry", move |start| {
+    supervisor.spawn_periodic("job_expiry", interval, move |start, progress| {
         let (db, clock) = (db.clone(), clock.clone());
         async move {
             let mut ticker = tokio::time::interval(interval);
@@ -189,6 +195,8 @@ pub fn spawn_job_expiry(
                 ticker.tick().await;
                 if let Err(error) = expire_jobs(&db, clock.now()).await {
                     tracing::warn!(%error, "the job expiry sweep failed");
+                } else {
+                    progress.completed();
                 }
             }
         }
@@ -204,7 +212,7 @@ pub fn spawn(
     db: Database,
     interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    supervisor.spawn_loop("maintenance", move |start| {
+    supervisor.spawn_periodic("maintenance", interval, move |start, progress| {
         let db = db.clone();
         async move {
             let mut ticker = tokio::time::interval(interval);
@@ -213,6 +221,8 @@ pub fn spawn(
                 ticker.tick().await;
                 if let Err(error) = cleanup(&db, OffsetDateTime::now_utc()).await {
                     tracing::warn!(%error, "the maintenance cleanup failed");
+                } else {
+                    progress.completed();
                 }
             }
         }
@@ -231,7 +241,7 @@ pub fn spawn_limiter_sweep(
     create_user_tenant_limiter: Arc<RateLimiter>,
     interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    supervisor.spawn_loop("limiter_sweep", move |start| {
+    supervisor.spawn_periodic("limiter_sweep", interval, move |start, progress| {
         let limiters = [
             user_limiter.clone(),
             ip_limiter.clone(),
@@ -247,6 +257,7 @@ pub fn spawn_limiter_sweep(
                 for limiter in &limiters {
                     limiter.sweep(now);
                 }
+                progress.completed();
             }
         }
     })
