@@ -2,7 +2,7 @@
  * The repository page: the sections, the create-only password, the schedules with the compact
  * next runs and the unsaved-changes state (FR-RP-01, FR-RP-08, FR-SC-01).
  */
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RepositoryEditor from './RepositoryEditor.svelte';
@@ -247,6 +247,30 @@ describe('the repository page', () => {
 		const item = run.find((node) => node.tagName === 'LI');
 		expect(item).toBeDefined();
 		expect(item?.getAttribute('title')).toContain('UTC');
+	});
+
+	it('fr_sc_01 keeps the check preview while retention changes and refreshes both for a new zone', async () => {
+		render(RepositoryEditor, { repositoryId: 'r_1' });
+		await waitFor(() => expect(document.querySelectorAll('.runs li')).toHaveLength(2));
+		mocks.previewSchedule.mockClear();
+		await fireEvent.input(document.querySelector('#maintenance-retention-cron')!, {
+			target: { value: '0 1 * * *' }
+		});
+		expect(document.querySelectorAll('.runs li')).toHaveLength(1);
+		expect(screen.getByText('Loading')).toBeInTheDocument();
+		await waitFor(() => expect(document.querySelectorAll('.runs li')).toHaveLength(2));
+		expect(mocks.previewSchedule).toHaveBeenCalledExactlyOnceWith({
+			cron: '0 1 * * *',
+			time_zone: 'UTC',
+			count: 3
+		});
+		mocks.previewSchedule.mockClear();
+		await fireEvent.input(document.querySelector('#maintenance-time-zone')!, {
+			target: { value: 'Europe/Berlin' }
+		});
+		expect(screen.getAllByText('Loading')).toHaveLength(2);
+		await waitFor(() => expect(document.querySelectorAll('.runs li')).toHaveLength(2));
+		expect(mocks.previewSchedule).toHaveBeenCalledTimes(2);
 	});
 
 	it('fr_rp_01 marks unsaved changes and sends a new repository', async () => {

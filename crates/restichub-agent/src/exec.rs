@@ -725,24 +725,12 @@ fn verified_command(
     cache: &Path,
 ) -> Result<(std::fs::File, Command)> {
     let file = open_for_exec(path)?;
-    let digest = digest_of(&file)?;
+    let digest = crate::restic::digest_of(&file).context("cannot read the restic binary")?;
     crate::restic::verify_digest(&digest, expected_hex)
         .with_context(|| format!("the restic at {}", path.display()))?;
     crate::paths::create_protected_dir(cache)?;
     let command = restic_command_with(&pinned_program(&file, path), args, env, cache);
     Ok((file, command))
-}
-
-/// Reads the whole file through the handle and returns its SHA-256.
-fn digest_of(file: &std::fs::File) -> Result<Vec<u8>> {
-    use sha2::{Digest as _, Sha256};
-    use std::io::Read as _;
-    let mut reader = file;
-    let mut bytes = Vec::new();
-    reader
-        .read_to_end(&mut bytes)
-        .context("cannot read the restic binary")?;
-    Ok(Sha256::digest(&bytes).to_vec())
 }
 
 /// Opens the binary for the hash check and the start (threat T20).

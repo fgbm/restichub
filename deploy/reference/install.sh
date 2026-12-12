@@ -265,7 +265,7 @@ q() { printf '%q' "$1"; }
 # the restore never runs on a volume that a running container still holds.
 restore_commands() {
   $2 || return 0
-  say "  cd $(q "$1") && docker volume rm $pg_volume && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap && docker compose exec -T postgres pg_restore -U $pg_user -d $pg_db --exit-on-error < $(q "$dump_file")  # (restore)"
+  say "  cd $(q "$1") && docker volume rm $pg_volume && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap </dev/null && docker compose exec -T postgres pg_restore -U $pg_user -d $pg_db --exit-on-error < $(q "$dump_file")  # (restore)"
 }
 
 upgrade_commands() {

@@ -168,6 +168,7 @@ async fn ac_tn_01_the_metrics_show_the_samples_of_the_own_tenant_only() {
     // The listener serves every tenant of a multi-tenant installation.
     assert!(!text.contains("restichub_agent_connections_refused_total"));
     assert!(!text.contains("restichub_agent_accept_errors_total"));
+    assert!(!text.contains("restichub_background_pass_age_seconds"));
     env.db.cleanup().await;
 }
 
@@ -181,6 +182,12 @@ async fn fr_mn_05_a_single_tenant_installation_shows_the_listener_refusals() {
         .state
         .clone()
         .with_tenancy(TenancyConfig::single("queue-tenant"));
+    let scheduler = restichub_cp::scheduler::spawn(
+        single.supervisor(),
+        env.db.database().clone(),
+        single.auth().clock.clone(),
+        std::time::Duration::from_secs(30),
+    );
     single.listener_stats().record_refusal(RefusalReason::Cap);
     let app = common::api_router(single);
 
@@ -195,6 +202,12 @@ async fn fr_mn_05_a_single_tenant_installation_shows_the_listener_refusals() {
             .map(String::as_str),
         Some("counter")
     );
+    let age = labelled(&exposition, "restichub_background_pass_age_seconds")
+        .next()
+        .expect("the scheduler pass age");
+    assert_eq!(age.labels["task"], "scheduler");
+    assert!(age.value >= 0.0);
+    scheduler.abort();
     let refused: BTreeMap<_, _> =
         labelled(&exposition, "restichub_agent_connections_refused_total")
             .map(|sample| (sample.labels["reason"].clone(), sample.value))

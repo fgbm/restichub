@@ -119,6 +119,82 @@ async fn ac_mn_10_a_service_stop_ends_the_job_as_cancelled() {
     let body = ended(&w.cp, job).await;
     assert_eq!(body["result_code"], "cancelled", "{body}");
     assert_eq!(body["status"], "failed");
+    assert!(!stale_marked(&w.cp, job).await);
+    w.cp.db.cleanup().await;
+}
+
+#[tokio::test]
+async fn ac_sc_06_an_interrupted_redelivery_gets_one_unlock_after_the_wait() {
+    let Some(db) = common::test_db().await else {
+        return;
+    };
+    let mut w = world(db).await;
+    let job = w.cp.run_plan(w.plan).await;
+    w.cp.pass().await;
+    let first = w.agent.job().await;
+    w.cp.clock.advance(61);
+    w.cp.pass().await;
+    assert_eq!(w.agent.job().await, first);
+    let id = decode_job_id(&first);
+    assert_eq!(w.cp.job_status(job).await, "sent");
+    w.agent
+        .result_with_error(
+            &id,
+            JobStatus::Failed,
+            StepStatus::Failed,
+            Some(INTERRUPTED),
+        )
+        .await;
+    eventually(|| async { w.cp.job_status(job).await == "failed" }).await;
+    assert!(stale_marked(&w.cp, job).await);
+    assert_eq!(w.cp.job(job).await["result_code"], "cancelled");
+    w.cp.clock.advance(30 * 60 - 1);
+    w.cp.pass().await;
+    assert_eq!(
+        queue_support::repository_jobs(&w.cp, w.repository)
+            .await
+            .len(),
+        1
+    );
+    w.cp.clock.advance(2);
+    w.cp.pass().await;
+    let unlock = w.agent.job().await;
+    let verified = w.cp.verify(&unlock, &w.agent).await;
+    assert!(matches!(
+        verified.steps.as_slice(),
+        [restichub_proto::agent::v1::Step {
+            kind: Some(restichub_proto::agent::v1::step::Kind::Unlock(_)),
+            ..
+        }]
+    ));
+    let unlock_id = decode_job_id(&unlock);
+    w.agent.start(&w.cp, &unlock_id).await;
+    w.agent.finish(&w.cp, &unlock_id).await;
+    w.cp.pass().await;
+    assert!(!stale_marked(&w.cp, job).await);
+    let repeat = restichub_proto::agent::v1::JobResult {
+        job_id: id,
+        outcome: JobStatus::Failed as i32,
+        status: StepStatus::Failed as i32,
+        error: Some(restichub_proto::agent::v1::ErrorDetail {
+            code: INTERRUPTED.to_owned(),
+            params: Vec::new(),
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        restichub_cp::jobs::handle_job_result(&w.cp.state, w.cp.tenant, w.agent.id, &repeat).await,
+        restichub_cp::job_data::WriteOutcome::Ignored
+    );
+    assert!(!stale_marked(&w.cp, job).await);
+    w.cp.clock.advance(31 * 60);
+    w.cp.pass().await;
+    assert_eq!(
+        queue_support::repository_jobs(&w.cp, w.repository)
+            .await
+            .len(),
+        2
+    );
     w.cp.db.cleanup().await;
 }
 
@@ -168,6 +244,7 @@ async fn ac_mn_10_an_interrupted_backup_is_cancelled_and_only_the_rpo_alert_fire
     assert_eq!(body["status"], "failed");
     assert_eq!(body["result_code"], "cancelled", "{body}");
     assert_eq!(body["result_message"], INTERRUPTED);
+    assert!(stale_marked(&w.cp, job).await);
 
     // 11 minutes after now, the success is 61 minutes old. A cancelled backup that counted as a
     // success would keep the plan inside the objective.
@@ -199,6 +276,7 @@ async fn ac_mn_10_an_interrupted_prune_stays_failed_and_raises_the_alert() {
     assert_eq!(body["status"], "failed");
     assert_eq!(body["result_code"], "failed", "{body}");
     assert_eq!(body["result_message"], INTERRUPTED);
+    assert!(!stale_marked(&w.cp, job).await);
 
     let soon = w.cp.now() + Duration::minutes(1);
     assert_eq!(open_alerts(&w.cp, soon).await, ["job_failed"]);

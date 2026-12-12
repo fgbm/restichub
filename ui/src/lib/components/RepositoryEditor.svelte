@@ -3,8 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
-	import { latest } from '#lib/latest.ts';
-	import type { Latest } from '#lib/latest.ts';
+	import { previewRuns, type RunPreview } from '#lib/schedule-preview.ts';
 	import type {
 		Agent,
 		ApiProblem,
@@ -85,8 +84,8 @@
 	let checkCron = $state(DEFAULT_CHECK_CRON);
 	let checkEnabled = $state(true);
 	let maintenanceTimeZone = $state(browserTimeZone());
-	let retentionRuns = $state<string[] | null>(null);
-	let checkRuns = $state<string[] | null>(null);
+	let retentionRuns = $state<RunPreview>([]);
+	let checkRuns = $state<RunPreview>([]);
 
 	const canWrite = $derived(getSession()?.role === 'admin');
 	// The location of an initialized repository cannot change in this version.
@@ -281,46 +280,25 @@
 		)
 	);
 
-	// A typed cron answers late, so each preview list follows the newest request of its schedule.
-	const retentionRequests = latest();
-	const checkRequests = latest();
-
-	// The page previews the next fire times of each schedule from the form, so the user sees them
-	// before the save (FR-SC-01). The list follows the edit of the cron or the time zone.
 	$effect(() => {
 		if (loading) return;
-		const zone = maintenanceTimeZone;
-		const retention = retentionCron;
-		const check = checkCron;
-		const handle = setTimeout(() => {
-			void loadRuns(retention, zone, retentionRequests, (runs) => (retentionRuns = runs));
-			void loadRuns(check, zone, checkRequests, (runs) => (checkRuns = runs));
-		}, 200);
-		return () => clearTimeout(handle);
+		return previewRuns(
+			retentionEnabled ? retentionCron : '',
+			maintenanceTimeZone,
+			PREVIEW_RUNS,
+			(runs) => (retentionRuns = runs)
+		);
 	});
 
-	async function loadRuns(
-		cron: string,
-		zone: string,
-		requests: Latest,
-		assign: (runs: string[] | null) => void
-	): Promise<void> {
-		const current = requests.start();
-		if (!cron.trim() || !zone.trim()) {
-			assign(null);
-			return;
-		}
-		try {
-			const response = await service.previewSchedule({
-				cron,
-				time_zone: zone,
-				count: PREVIEW_RUNS
-			});
-			if (current()) assign(response.runs);
-		} catch {
-			if (current()) assign(null);
-		}
-	}
+	$effect(() => {
+		if (loading) return;
+		return previewRuns(
+			checkEnabled ? checkCron : '',
+			maintenanceTimeZone,
+			PREVIEW_RUNS,
+			(runs) => (checkRuns = runs)
+		);
+	});
 
 	function sectionOf(field: string): SectionKey | undefined {
 		const target: [string, SectionKey][] = [
@@ -430,9 +408,11 @@
 	}
 </script>
 
-{#snippet runsList(runs: string[] | null)}
+{#snippet runsList(runs: RunPreview)}
 	<div class="runs-body">
-		{#if runs && runs.length > 0}
+		{#if runs === undefined}
+			<p class="muted">{t('common.loading')}</p>
+		{:else if runs.length > 0}
 			<ul class="runs">
 				{#each runs as run (run)}
 					<li title={utcTitle(run)}>{formatLocalTime(run)}</li>
@@ -706,7 +686,7 @@
 			</div>
 			<div class="runs-block">
 				<span class="muted">{t('repositories.maintenance.nextRuns')}</span>
-				{@render runsList(retentionEnabled ? retentionRuns : null)}
+				{@render runsList(retentionRuns)}
 			</div>
 			{#if maintenance}
 				<div class="runs-block">
@@ -745,7 +725,7 @@
 			<p class="muted">{t('rp.check.zone', { zone: maintenanceTimeZone })}</p>
 			<div class="runs-block">
 				<span class="muted">{t('repositories.maintenance.nextRuns')}</span>
-				{@render runsList(checkEnabled ? checkRuns : null)}
+				{@render runsList(checkRuns)}
 			</div>
 			{#if maintenance}
 				<div class="runs-block">

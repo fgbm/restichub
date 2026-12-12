@@ -296,6 +296,25 @@ describe('the host of an init and an access test', () => {
 		expect(within(dialog).queryByText('The job failed.')).not.toBeInTheDocument();
 	});
 
+	it('fr_rp_08 ignores the start reply after the host dialog closes', async () => {
+		let finish!: (job: { id: string; status: string }) => void;
+		const pending = new Promise((resolve) => {
+			finish = resolve;
+		});
+		mocks.listRepositories.mockResolvedValue([repository({ initialized: false })]);
+		mocks.initRepository.mockReturnValueOnce(pending);
+		const dialog = await openAction('Initialize');
+		const user = userEvent.setup();
+		await user.click(within(dialog).getByRole('button', { name: 'Start' }));
+		expect(mocks.initRepository).toHaveBeenCalledOnce();
+		await user.keyboard('{Escape}');
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+		finish({ id: 'j_1', status: 'queued' });
+		await pending;
+		expect(mocks.getJob).not.toHaveBeenCalled();
+	});
+
 	it('stops the poll of the job when the person leaves the page', async () => {
 		mocks.listRepositories.mockResolvedValue([repository({ initialized: false })]);
 		mocks.initRepository.mockResolvedValue({ id: 'j_1', status: 'queued' });

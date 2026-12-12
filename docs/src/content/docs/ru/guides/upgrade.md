@@ -351,7 +351,7 @@ description: Обновление сервера управления и аге�
 6. Восстановите дамп. Не запускайте `docker compose down -v`: команда удалит и тома Caddy. Команда записана одной строкой, поэтому она останавливается, если том ещё занят контейнером:
 
    ```sh
-   cd /opt/restichub && docker volume rm restichub_pgdata && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap && docker compose exec -T postgres pg_restore -U restichub -d restichub --exit-on-error < /var/backups/restichub/<время>/restichub-<время>.dump
+   cd /opt/restichub && docker volume rm restichub_pgdata && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap </dev/null && docker compose exec -T postgres pg_restore -U restichub -d restichub --exit-on-error < /var/backups/restichub/<время>/restichub-<время>.dump
    ```
 
 7. Запустите стек:
@@ -395,7 +395,7 @@ description: Обновление сервера управления и аге�
 6. Восстановите дамп в стеке клона. Команда записана одной строкой, поэтому она останавливается, если том ещё занят контейнером:
 
    ```sh
-   cd /opt/restichub/deploy/reference && docker volume rm restichub_pgdata && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap && docker compose exec -T postgres pg_restore -U restichub -d restichub --exit-on-error < /var/backups/restichub/<время>/restichub-<время>.dump
+   cd /opt/restichub/deploy/reference && docker volume rm restichub_pgdata && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap </dev/null && docker compose exec -T postgres pg_restore -U restichub -d restichub --exit-on-error < /var/backups/restichub/<время>/restichub-<время>.dump
    ```
 
 7. Запустите стек клона:

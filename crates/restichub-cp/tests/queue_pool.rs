@@ -12,6 +12,9 @@ mod queue_support;
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use restichub_cp::job_data::{WriteOutcome, handle_job_result_data};
+use restichub_cp::jobs::handle_job_result;
+use restichub_proto::agent::v1::{JobResult, JobStatus, StepResult, StepStatus};
 use tokio::task::JoinSet;
 
 use queue_support::{Env, decode_job_id, test_queue};
@@ -43,6 +46,83 @@ async fn nfr_perf_01_a_pool_of_one_authenticates_a_session_and_dispatches() {
     let signed = agent.job().await;
     assert_eq!(decode_job_id(&signed), job.to_string());
     assert_eq!(env.job_status(job).await, "sent");
+    env.db.cleanup().await;
+}
+
+#[tokio::test]
+async fn fr_pr_07_concurrent_copies_finish_once_after_the_pool_recovers() {
+    let Some(db) = common::test_db().await else {
+        return;
+    };
+    let env = Env::start_with_pool(db, test_queue(), 1, ACQUIRE_TIMEOUT).await;
+    let mut agent = env.connect_agent("pool-result").await;
+    let repository = env.create_repository(agent.id, "pw").await;
+    let job = env.run_fresh_plan(repository, agent.id).await;
+    env.pass().await;
+    let id = decode_job_id(&agent.job().await);
+    agent.start(&env, &id).await;
+    let result = JobResult {
+        job_id: id.clone(),
+        outcome: JobStatus::Succeeded as i32,
+        status: StepStatus::Success as i32,
+        steps_total: 1,
+        steps_succeeded: 1,
+        steps: vec![StepResult {
+            job_id: id,
+            step_id: "backup".into(),
+            status: StepStatus::Success as i32,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let held = env
+        .state
+        .db()
+        .begin_tenant(env.tenant)
+        .await
+        .expect("hold the only connection");
+    let attempt = handle_job_result_data(&env.state, env.tenant, agent.id, &result);
+    assert_eq!(
+        tokio::time::timeout(ACQUIRE_TIMEOUT * 2, attempt)
+            .await
+            .expect("bounded wait"),
+        WriteOutcome::Transient
+    );
+    held.commit().await.expect("release the connection");
+    assert_eq!(env.job_status(job).await, "running");
+
+    let mut copies = JoinSet::new();
+    for _ in 0..8 {
+        let state = env.state.clone();
+        let result = result.clone();
+        let tenant = env.tenant;
+        let agent_id = agent.id;
+        copies.spawn(async move {
+            assert_eq!(
+                handle_job_result_data(&state, tenant, agent_id, &result).await,
+                WriteOutcome::Stored
+            );
+            handle_job_result(&state, tenant, agent_id, &result).await
+        });
+    }
+    let mut stored = 0;
+    while let Some(outcome) = copies.join_next().await {
+        match outcome.expect("the copy task") {
+            WriteOutcome::Stored => stored += 1,
+            WriteOutcome::Ignored => {}
+            WriteOutcome::Transient => panic!("the pool did not recover"),
+        }
+    }
+    assert_eq!(stored, 1);
+    assert_eq!(env.job_status(job).await, "succeeded");
+    let mut tx = env.scoped().await;
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM job_steps WHERE job_id = $1")
+        .bind(job)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("count the steps");
+    assert_eq!(rows, 1);
+    tx.commit().await.expect("commit");
     env.db.cleanup().await;
 }
 

@@ -351,7 +351,7 @@ The restore of the dump deletes the database of the new release. The jobs and th
 6. Restore the dump. Do not run `docker compose down -v`: it also removes the volumes of Caddy. The command is one line, so it stops when a container still uses the volume:
 
    ```sh
-   cd /opt/restichub && docker volume rm restichub_pgdata && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap && docker compose exec -T postgres pg_restore -U restichub -d restichub --exit-on-error < /var/backups/restichub/<time>/restichub-<time>.dump
+   cd /opt/restichub && docker volume rm restichub_pgdata && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap </dev/null && docker compose exec -T postgres pg_restore -U restichub -d restichub --exit-on-error < /var/backups/restichub/<time>/restichub-<time>.dump
    ```
 
 7. Start the stack:
@@ -395,7 +395,7 @@ Each command examines the state first. If you run the commands two times, the cl
 6. Restore the dump in the stack of the clone. The command is one line, so it stops when a container still uses the volume:
 
    ```sh
-   cd /opt/restichub/deploy/reference && docker volume rm restichub_pgdata && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap && docker compose exec -T postgres pg_restore -U restichub -d restichub --exit-on-error < /var/backups/restichub/<time>/restichub-<time>.dump
+   cd /opt/restichub/deploy/reference && docker volume rm restichub_pgdata && docker compose up -d --wait postgres && docker compose run --rm -T db-bootstrap </dev/null && docker compose exec -T postgres pg_restore -U restichub -d restichub --exit-on-error < /var/backups/restichub/<time>/restichub-<time>.dump
    ```
 
 7. Start the stack of the clone:

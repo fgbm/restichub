@@ -10662,7 +10662,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The database is not ready, or a background task stopped and has not run for a stable period since its restart. */
+            /** @description The database is not ready, a background task has not recovered after a stop, or a periodic task is overdue. */
             503: {
                 headers: {
                     [name: string]: unknown;

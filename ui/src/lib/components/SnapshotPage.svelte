@@ -65,7 +65,15 @@
 		}).toString()
 	);
 
-	onMount(async () => {
+	onMount(() => {
+		let disposed = false;
+		void load(() => disposed);
+		return () => {
+			disposed = true;
+		};
+	});
+
+	async function load(cancelled: () => boolean): Promise<void> {
 		try {
 			const [repositories, allAgents, allProfiles, first] = await Promise.all([
 				service.listRepositories(),
@@ -73,19 +81,23 @@
 				service.listProfiles().catch(() => []),
 				service.getSnapshots(repositoryId)
 			]);
+			if (cancelled()) return;
 			repository = repositories.find((item) => item.id === repositoryId) ?? null;
 			agents = allAgents;
 			profiles = new Map(allProfiles.map((item) => [item.id, item.name]));
-			const list = await settle(first, (item) =>
-				service.getSnapshots(repositoryId, { job: item.job_id ?? undefined })
+			const list = await settle(
+				first,
+				(item) => service.getSnapshots(repositoryId, { job: item.job_id ?? undefined }),
+				{ cancelled }
 			);
-			snapshot = list?.snapshots.find((item) => item.id === snapshotId) ?? null;
+			if (!list || cancelled()) return;
+			snapshot = list.snapshots.find((item) => item.id === snapshotId) ?? null;
 		} catch (problem) {
-			error = describe(problem);
+			if (!cancelled()) error = describe(problem);
 		} finally {
-			loading = false;
+			if (!cancelled()) loading = false;
 		}
-	});
+	}
 </script>
 
 <Page

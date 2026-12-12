@@ -85,7 +85,7 @@ Use the same release as the dump. To restore to a newer release, restore first a
 10. Create the roles of the control plane:
 
     ```sh
-    docker compose run --rm -T db-bootstrap
+    docker compose run --rm -T db-bootstrap </dev/null
     ```
 
 11. Restore the dump. Use the path of the dump:

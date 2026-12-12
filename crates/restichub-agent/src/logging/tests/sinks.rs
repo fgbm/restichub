@@ -271,6 +271,37 @@ fn ac_ag_03_identical_events_reach_the_event_log_once_a_minute_and_the_file_each
 }
 
 #[test]
+fn ac_ag_01_a_damaged_journal_reports_the_repair_to_both_service_logs() {
+    let sinks = sinks("damaged-journal", 4096);
+    let path = sinks.dir.join(crate::journal::JOURNAL_FILE);
+    std::fs::write(&path, b"{").expect("write the damaged journal");
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(ServiceWriter(Arc::clone(&sinks.log)))
+        .finish();
+    let result = tracing::subscriber::with_default(subscriber, || {
+        crate::jobs::Jobs::open(
+            sinks.dir.join("restic"),
+            String::new(),
+            sinks.dir.join("cache"),
+            &sinks.dir,
+        )
+    });
+    let Err(error) = result else {
+        panic!("the agent accepted a damaged journal");
+    };
+    assert!(crate::commands::needs_administrator(&error));
+    let events = sinks.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].0, Level::ERROR);
+    let file = read(&sinks.dir, "agent-000001.log");
+    for message in [&file, &events[0].1] {
+        assert!(message.contains(crate::journal::JOURNAL_FILE));
+        assert!(message.contains("restore the journal"));
+    }
+}
+
+#[test]
 fn the_writer_passes_each_event_whole_with_its_level() {
     let sinks = sinks("writer", 1024);
     let subscriber = tracing_subscriber::fmt()

@@ -390,11 +390,14 @@ async fn fr_ag_08_the_maintenance_steps_give_typed_results() {
     assert_eq!(stats.snapshots_count, 3);
 }
 
-/// FR-AG-15 (Linux): a step with the low priority starts restic with nice 10 and the lowest
-/// best-effort I/O class.
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn ac_ag_14_a_low_priority_step_lowers_the_process_priority() {
+    // AC-AG-14 uses the inherited nice value. The test runner can already have a low priority.
+    #[allow(unsafe_code)]
+    // SAFETY: zero selects the calling thread. The call takes no pointers.
+    let inherited = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+    let expected = (inherited + 10).min(19);
     let fixture = Fixture::new("step-priority");
     let jobs = fixture.jobs();
     let step = make_step(
@@ -406,7 +409,10 @@ async fn ac_ag_14_a_low_priority_step_lowers_the_process_priority() {
     );
     run(&jobs, &fixture.job("job-low", vec![step])).await;
     let state = recorded_priority(&fixture.path);
-    assert_eq!(state.trim(), "nice=10 io_class=2 io_level=7");
+    assert_eq!(
+        state.trim(),
+        format!("nice={expected} io_class=2 io_level=7")
+    );
 }
 
 /// FR-AG-08: restic text is scrubbed, and a log over the limit ends with a marker.

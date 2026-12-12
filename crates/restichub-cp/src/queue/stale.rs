@@ -13,14 +13,13 @@ use restichub_db::audit::{AuditAction, AuditEvent, diff};
 use restichub_db::jobs::{self as job_repo, NewJob};
 use restichub_db::queue as queue_repo;
 use restichub_db::{
-    AgentId, AgentStatus, DbError, JobId, JobKind, JobStatus, TenantId, TenantTx,
-    agents as agents_repo, repositories as repo,
+    AgentId, AgentStatus, DbError, JobId, JobKind, TenantId, TenantTx, agents as agents_repo,
+    repositories as repo,
 };
 use restichub_proto::agent::v1::{StepResult, StepStatus, step_result};
 use serde_json::json;
 use time::OffsetDateTime;
 
-use crate::job_data::WriteOutcome;
 use crate::server::AppState;
 
 /// How long the control plane waits after it loses an agent that held a lock (FR-SC-06).
@@ -219,55 +218,37 @@ pub async fn fail_unlisted_running(
     }
 }
 
-/// Records what a `StepResult` says about the repository lock of a job (FR-AG-10, FR-SC-05).
-///
-/// The retry status (restic exit code 11) marks the job, because the job result of a stopped job
-/// has the status `failed` and carries no step status. A hard kill marks a possible stale lock.
-/// Only a job that is `sent` or `running` takes a mark. The identity comes from the certificate,
-/// never from the message (FR-PR-08), so a message for a job of another agent changes no row.
-pub async fn handle_step_result(
-    state: &AppState,
-    tenant: TenantId,
-    agent: AgentId,
-    result: &StepResult,
-) -> WriteOutcome {
-    let lock_held = result.status == StepStatus::Retry as i32;
-    let empty_forget = selected_nothing(result);
-    if !result.possible_stale_lock && !lock_held && !empty_forget {
-        return WriteOutcome::Ignored;
+#[derive(Default)]
+pub(crate) struct StepMarks {
+    lock_reported: bool,
+    stale_lock: bool,
+    empty_forget: bool,
+}
+
+impl StepMarks {
+    pub(crate) fn include(&mut self, result: &StepResult) {
+        self.lock_reported |= result.status == StepStatus::Retry as i32;
+        self.stale_lock |= result.possible_stale_lock;
+        self.empty_forget |= selected_nothing(result);
     }
-    let Some(job_id) = crate::jobs::parse_job_id_value(&result.job_id) else {
-        return WriteOutcome::Ignored;
-    };
-    let now = state.auth().clock.now();
-    let outcome = async {
-        let mut tx = state.db().begin_tenant(tenant).await?;
-        let Some(job) = job_repo::get_for_update(&mut tx, job_id).await? else {
-            return Ok(false);
-        };
-        let mut marked = false;
-        if job.agent_id == agent && matches!(job.status, JobStatus::Sent | JobStatus::Running) {
-            if lock_held {
-                marked |= queue_repo::note_lock_reported(&mut tx, job_id).await?;
-            }
-            if result.possible_stale_lock {
-                marked |= queue_repo::note_stale_lock(&mut tx, job_id, now).await?;
-            }
-            if empty_forget {
-                marked |= queue_repo::note_empty_forget(&mut tx, job_id).await?;
-            }
+
+    pub(crate) async fn store(
+        self,
+        tx: &mut TenantTx<'_>,
+        job_id: JobId,
+        now: OffsetDateTime,
+    ) -> Result<bool, DbError> {
+        let mut stored = false;
+        if self.lock_reported {
+            stored |= queue_repo::note_lock_reported(tx, job_id).await?;
         }
-        tx.commit().await?;
-        Ok::<_, DbError>(marked)
-    }
-    .await;
-    match outcome {
-        Ok(true) => WriteOutcome::Stored,
-        Ok(false) => WriteOutcome::Ignored,
-        Err(error) => {
-            tracing::warn!(job = %job_id, %error, "the step result could not mark the job");
-            WriteOutcome::Transient
+        if self.stale_lock {
+            stored |= queue_repo::note_stale_lock(tx, job_id, now).await?;
         }
+        if self.empty_forget {
+            stored |= queue_repo::note_empty_forget(tx, job_id).await?;
+        }
+        Ok(stored)
     }
 }
 
