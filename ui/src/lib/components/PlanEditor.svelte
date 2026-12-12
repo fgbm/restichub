@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
 	import { latest } from '#lib/latest.ts';
+	import { previewRuns, type RunPreview } from '#lib/schedule-preview.ts';
 	import { defaultPlanName, nameError } from '#lib/names.ts';
 	import type {
 		Agent,
@@ -129,8 +130,7 @@
 	// The objective in hours, as the person types it. Empty uses the schedule (ADR-0036).
 	let rpoHours = $state('');
 
-	let runs = $state<string[] | null>(null);
-	let runsLoading = $state(false);
+	let runs = $state<RunPreview>([]);
 
 	const canWrite = $derived(['admin', 'operator'].includes(getSession()?.role ?? ''));
 	const allOpen = $derived(SECTIONS.every((key) => open[key]));
@@ -398,9 +398,11 @@
 			label: t('plans.nextRun'),
 			value: !enabled
 				? t('plans.nextRunOff')
-				: runs && runs.length > 0
-					? formatTimeInZone(runs[0], timeZone)
-					: t('common.none')
+				: runs === undefined
+					? t('common.loading')
+					: runs.length > 0
+						? formatTimeInZone(runs[0], timeZone)
+						: t('common.none')
 		}
 	]);
 
@@ -512,43 +514,10 @@
 		name = defaultPlanName(hostName, profileName, planNames);
 	});
 
-	// The page previews the next fire times from the cron and the time zone of the form, so the
-	// user sees them before the save (FR-SC-01). The run list follows the edit of either field.
 	$effect(() => {
 		if (loading) return;
-		const previewCron = cron;
-		const previewTimeZone = timeZone;
-		runs = null;
-		runsLoading = false;
-		if (!previewCron.trim() || !previewTimeZone.trim()) return;
-		const handle = setTimeout(() => void loadRuns(previewCron, previewTimeZone), 200);
-		return () => {
-			clearTimeout(handle);
-			runRequests.cancel();
-		};
+		return previewRuns(cron, timeZone, PREVIEW_RUNS, (next) => (runs = next));
 	});
-
-	// A typed cron answers late, so the list follows the newest request of the preview.
-	const runRequests = latest();
-
-	async function loadRuns(previewCron: string, previewTimeZone: string): Promise<void> {
-		const current = runRequests.start();
-		runsLoading = true;
-		try {
-			const response = await service.previewSchedule({
-				cron: previewCron,
-				time_zone: previewTimeZone,
-				count: PREVIEW_RUNS
-			});
-			if (!current()) return;
-			runs = response.runs;
-		} catch {
-			if (!current()) return;
-			runs = null;
-		} finally {
-			if (current()) runsLoading = false;
-		}
-	}
 
 	function sectionOf(field: string): SectionKey | undefined {
 		const target: [string, SectionKey][] = [
@@ -930,9 +899,9 @@
 		<div class="runs-block">
 			<span class="muted">{t('plans.nextRuns')}</span>
 			<div class="runs-body">
-				{#if runsLoading && !runs}
+				{#if runs === undefined}
 					<p class="muted">{t('common.loading')}</p>
-				{:else if runs && runs.length > 0}
+				{:else if runs.length > 0}
 					<ul class="runs">
 						{#each runs as run (run)}
 							<li title={utcTitle(run)}>{formatTimeInZone(run, timeZone)}</li>
