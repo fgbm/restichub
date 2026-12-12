@@ -204,8 +204,10 @@ run_rollback() {
   local file
   file=$(as_root sh -c "ls -d $1/*/ROLLBACK.txt | sort | tail -n 1")
   as_root cat "$file"
-  as_root sed -n 's/^  //p' "$file" | grep -v '^docker exec' >"$work/rollback.sh"
-  as_root bash -euxo pipefail "$work/rollback.sh"
+  # A command that reads from the pipe can take the remaining lines from the shell.
+  as_root sed -n 's/^  //p' "$file" | grep -v '^docker exec' | tee "$work/rollback.sh" |
+    as_root bash -euxo pipefail -s
+  as_root test ! -e "$config/INSTALL-FAILED" || fail "the rollback commands left the marker"
 }
 # A second paste of the same commands, as an operator in an interactive shell would do it.
 run_rollback_again() {
@@ -342,7 +344,6 @@ if run "$work/after-failure.log"; then fail "an upgrade after a failed run did n
 grep -qF 'an earlier run failed' "$work/after-failure.log" || { cat "$work/after-failure.log"; fail "wrong refusal after a failure"; }
 run_rollback /var/backups/restichub
 expect_running "$IMAGE_A"
-as_root test ! -e "$config/INSTALL-FAILED" || fail "the rollback commands left the marker"
 
 step "Upgrade to 0.0.2-smoke.2 into an existing backup parent"
 backups=$work/backups

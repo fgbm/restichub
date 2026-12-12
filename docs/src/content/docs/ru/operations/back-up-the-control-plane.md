@@ -85,7 +85,7 @@ description: Резервная копия базы данных и ключа �
 10. Создайте роли сервера управления:
 
     ```sh
-    docker compose run --rm -T db-bootstrap
+    docker compose run --rm -T db-bootstrap </dev/null
     ```
 
 11. Восстановите дамп. Укажите путь к дампу:
