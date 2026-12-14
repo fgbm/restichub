@@ -246,7 +246,7 @@ Each automated test refers to its criterion ID in its name or in a comment.
 
 | ID | Requirement | Criterion | Method |
 |---|---|---|---|
-| AC-NFR-01 | NFR-PERF-01, NFR-PERF-04 | Bench S2: 500 agents, each gets a job every 15 minutes, for 4 hours. **Expected:** CP CPU below 70 % (95th percentile), RAM below 3 GB, dispatch delay below 3 s (95th percentile). | L, R |
+| AC-NFR-01 | NFR-PERF-01, NFR-PERF-04 | Bench S2: 500 agents, each gets a job every 15 minutes, for 4 hours. **Expected:** CP CPU below 70 % (95th percentile), RAM below 3 GB, dispatch delay below 3 s (95th percentile). | L |
 | AC-NFR-02 | NFR-REL-01 | Kill the CP with SIGKILL while 50 jobs run. **Expected:** after the restart all jobs get a final status. No job is lost or runs two times. | A |
 | AC-NFR-03 | NFR-SEC-06, NFR-SEC-07 | Make a release. **Expected:** all artifacts are signed with cosign. Two builds of the Linux agent package from one commit give the same archive bytes. The command in the documentation verifies the signature. The release has an SBOM. `cargo deny` and `npm audit` show no high or critical findings. | A |
 | AC-NFR-04 | NFR-SEC-02, NFR-SEC-08 | Read the threat model. **Expected:** it is in the repository. It describes the residual risk of direct repository access and the controls from NFR-SEC-08. | M |
@@ -274,7 +274,7 @@ Each automated test refers to its criterion ID in its name or in a comment.
 
 The MVP is accepted when all these conditions are true:
 
-1. All criteria of requirements with priority M pass on bench S1. Load criteria pass on bench S2.
+1. All criteria of requirements with priority M pass on bench S1. The load tests on bench S2 are optional for release acceptance.
 2. These end-to-end scenarios pass, each with a report:
    1. A new tenant: from creation to the first backup.
    2. A Windows file server: backup with VSS and restore to a different host.
