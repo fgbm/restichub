@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hostOs } from '#lib/install-command.ts';
 	import { fieldError } from '#lib/api/index.ts';
 	import type {
 		Agent,
@@ -91,15 +92,7 @@
 						scripts.some((item) => hostProblem(agent, item.interpreter) === 'interpreter')
 				)
 	);
-	// The command suits the operating systems of the hosts that need it. A profile without a
-	// target shows the command of Linux.
-	const commandSystems = $derived.by(() => {
-		const systems = disabledHosts.map((agent) =>
-			agent.os.toLowerCase() === 'windows' ? 'windows' : 'linux'
-		);
-		const unique = systems.filter((os, index) => systems.indexOf(os) === index);
-		return unique.length > 0 ? unique : ['linux'];
-	});
+	const commandSystems = $derived([...new Set(disabledHosts.map((agent) => hostOs(agent.os)))]);
 
 	const visibleTemplates = $derived.by(() => {
 		const query = templateQuery.trim().toLowerCase();
@@ -182,8 +175,8 @@
 				</p>
 			{/if}
 			{#if disabledHosts.length > 0}
-				<p class="warn__text">{t('scripts.warning.howTo')}</p>
 				{#each commandSystems as system (system)}
+					<p class="warn__text">{t(`scripts.enable.${system}`)}</p>
 					<CopyField value={enableCommand(system)} />
 				{/each}
 			{/if}

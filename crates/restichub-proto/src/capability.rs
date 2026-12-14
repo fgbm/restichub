@@ -16,17 +16,19 @@ pub enum AgentCapability {
     /// The agent keeps unacknowledged log chunks in a spool and sends them again after a
     /// reconnect; the control plane answers with `LogAck` (FR-LG-07).
     LogAckV1,
+    AgentUpdateV1,
 }
 
 impl AgentCapability {
     /// Every capability that this build supports.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::ForgetAllTags,
         Self::RestoreV1,
         Self::JobLimitsV1,
         Self::ScriptsV1,
         Self::ScriptMaskedValue,
         Self::LogAckV1,
+        Self::AgentUpdateV1,
     ];
 
     /// The wire name in `AgentHello.capabilities`.
@@ -38,6 +40,7 @@ impl AgentCapability {
             Self::JobLimitsV1 => "job-limits-v1",
             Self::ScriptsV1 => "scripts-v1",
             Self::ScriptMaskedValue => "script-masked-value",
+            Self::AgentUpdateV1 => "agent-update-v1",
             Self::LogAckV1 => "log-ack-v1",
         }
     }

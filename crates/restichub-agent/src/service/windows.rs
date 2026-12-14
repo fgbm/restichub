@@ -224,6 +224,7 @@ pub fn install(restic: &Path) -> Result<()> {
             service
         }
     };
+    crate::update::install()?;
     service.set_description("The ResticHub backup agent")?;
     service.update_failure_actions(failure_actions())?;
     // A stop with the exit code 78 is not a crash, so the actions skip it.
@@ -471,6 +472,7 @@ pub fn uninstall() -> Result<()> {
         }
         Err(error) => return Err(error.into()),
     };
+    crate::update::uninstall()?;
     service.delete()?;
     // The stopping service still writes events, so the source goes only after it stopped.
     stop_and_wait(&service)?;

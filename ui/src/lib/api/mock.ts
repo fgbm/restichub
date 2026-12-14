@@ -287,6 +287,7 @@ function makeAgents(): Agent[] {
 		certificate_serial: '0f' + id.padStart(14, '0'),
 		protocol_version: options.protocol ?? '1.1',
 		control_plane_version: '0.4.2',
+		supports_update: true,
 		version_status: options.versionStatus ?? 'current',
 		revoked_at: options.status === 'revoked' ? iso(60) : null,
 		// A Linux host that turned the trust mode on lists its interpreters (FR-HK-08).
@@ -1545,6 +1546,14 @@ export class MockApiService {
 		if (!agent) throw new Error('not found');
 		agent.hostname = hostname;
 		return agent;
+	}
+
+	async updateAgent(id: string, version: string): Promise<void> {
+		const agent = this.agents.find((item) => item.id === id);
+		if (!agent || version !== agent.control_plane_version) throw new Error('conflict');
+		agent.update_status = 'installed';
+		agent.agent_version = version;
+		agent.version_status = 'current';
 	}
 
 	async revokeAgent(id: string): Promise<void> {

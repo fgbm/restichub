@@ -179,6 +179,7 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
+          RESTICHUB_UPDATE_PUBLIC_KEY: ${{ vars.RESTICHUB_UPDATE_PUBLIC_KEY }}
           EXTRA_RUSTFLAGS: ${{ matrix.rustflags }}
           REVISION: ${{ needs.version.outputs.revision }}
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
@@ -273,6 +274,7 @@ jobs:
   # this release, byte for byte, and the signature of the image covers them.
   host-files:
     name: Files for the hosts
+    environment: ${{ github.event_name == 'push' && 'agent-update-signing' || 'agent-update-check' }}
     needs: [version, agent, inspect]
     runs-on: ubuntu-24.04
     steps:
@@ -295,6 +297,13 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: packaging/make-host-files.sh "$RUNNER_TEMP/packages" "$VERSION" "$RUNNER_TEMP/host-files"
+      - name: Sign the agent updates (ADR-0059)
+        if: github.event_name == 'push'
+        env:
+          RESTICHUB_UPDATE_PRIVATE_KEY: ${{ secrets.RESTICHUB_UPDATE_PRIVATE_KEY }}
+          RESTICHUB_UPDATE_PUBLIC_KEY: ${{ vars.RESTICHUB_UPDATE_PUBLIC_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}+${{ needs.version.outputs.revision }}
+        run: node packaging/sign-agent-updates.mjs "$RUNNER_TEMP/host-files" "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-files

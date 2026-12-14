@@ -34,6 +34,7 @@ export const endpoints = {
 	agents: {
 		list: '/agents',
 		byId: (id: string) => `/agents/${encodeURIComponent(id)}`,
+		update: (id: string) => `/agents/${encodeURIComponent(id)}/update`,
 		revoke: (id: string) => `/agents/${encodeURIComponent(id)}/revoke`,
 		reenroll: (id: string) => `/agents/${encodeURIComponent(id)}/reenroll`,
 		replace: (id: string) => `/agents/${encodeURIComponent(id)}/replace`,

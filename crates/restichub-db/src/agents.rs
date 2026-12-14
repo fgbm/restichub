@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::DbError;
+use crate::agent_update::UpdateStatus;
 use crate::enums::{AgentStatus, ServerScriptsState};
 use crate::ids::{AgentId, UserId};
 use crate::tx::TenantTx;
@@ -20,7 +21,7 @@ pub const DEFAULT_PAGE_LIMIT: i64 = 50;
 macro_rules! agent_columns {
     () => {
         "a.id, a.hostname, a.os, a.arch, a.agent_version, a.restic_version, a.labels, \
-         a.capabilities, a.restore_roots, a.server_scripts, \
+         a.update_started_at, a.update_status, a.capabilities, a.restore_roots, a.server_scripts, \
          a.script_interpreters, a.certificate_serial, a.certificate_expires_at, \
          a.status, a.last_seen_at, a.first_connected_at, a.stream_id IS NOT NULL AS stream_open, \
          a.created_at, a.revoked_at, \
@@ -72,6 +73,8 @@ pub struct Agent {
     pub labels: Vec<String>,
     /// The capabilities that the agent announced in its last `AgentHello` (FR-PR-09).
     pub capabilities: Vec<String>,
+    pub update_status: Option<UpdateStatus>,
+    pub update_started_at: Option<OffsetDateTime>,
     /// The directories where the agent restores files, from its last `AgentHello` (FR-RS-03).
     pub restore_roots: Vec<String>,
     /// Whether the host trusts scripts from the control plane, from the last `AgentHello`
@@ -688,6 +691,8 @@ pub(crate) struct AgentRow {
     restic_version: String,
     labels: Vec<String>,
     capabilities: Vec<String>,
+    update_status: Option<UpdateStatus>,
+    update_started_at: Option<OffsetDateTime>,
     restore_roots: Vec<String>,
     server_scripts: String,
     script_interpreters: Vec<String>,
@@ -738,6 +743,8 @@ impl From<AgentRow> for Agent {
             restic_version: row.restic_version,
             labels: row.labels,
             capabilities: row.capabilities,
+            update_status: row.update_status,
+            update_started_at: row.update_started_at,
             restore_roots: row.restore_roots,
             server_scripts: ServerScriptsState::parse(&row.server_scripts)
                 .unwrap_or(ServerScriptsState::Unknown),

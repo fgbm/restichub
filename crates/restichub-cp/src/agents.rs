@@ -108,6 +108,8 @@ pub struct AgentView {
     pub protocol_version: Option<String>,
     /// The package version of the control plane that serves the request.
     pub control_plane_version: String,
+    pub supports_update: bool,
+    pub update_status: Option<restichub_db::agent_update::UpdateStatus>,
     pub version_status: crate::agent_version::AgentVersionStatus,
     pub status: AgentStatus,
     /// Whether the host has an open stream to a control plane instance, as the database records it.
@@ -136,7 +138,11 @@ pub struct DuplicateOfView {
 }
 
 impl AgentView {
-    pub(crate) fn new(agent: &repo::Agent, now: OffsetDateTime) -> Self {
+    pub(crate) fn new(
+        agent: &repo::Agent,
+        now: OffsetDateTime,
+        files: &crate::host_files::HostFiles,
+    ) -> Self {
         Self {
             id: agent.id.to_string(),
             hostname: agent.hostname.clone(),
@@ -157,6 +163,10 @@ impl AgentView {
                 .zip(agent.protocol_version_minor)
                 .map(|(major, minor)| format!("{major}.{minor}")),
             control_plane_version: crate::agent_version::CONTROL_PLANE_VERSION.to_owned(),
+            supports_update: restichub_proto::AgentCapability::AgentUpdateV1
+                .is_listed(&agent.capabilities)
+                && files.has_update(&agent.os, &agent.arch),
+            update_status: crate::agent_update::status(agent, now),
             version_status: crate::agent_version::status(
                 &agent.agent_version,
                 agent
@@ -218,7 +228,11 @@ pub async fn get_agent(
         .tenant_tx(&state, async |tx| Ok(repo::get(tx, agent_id).await?))
         .await?;
     match agent {
-        Some(agent) => Ok(Json(AgentView::new(&agent, state.auth().clock.now()))),
+        Some(agent) => Ok(Json(AgentView::new(
+            &agent,
+            state.auth().clock.now(),
+            state.host_files(),
+        ))),
         None => Err(ApiError::not_found()),
     }
 }
@@ -266,7 +280,11 @@ pub async fn rename_agent(
         })
         .await?;
     match agent {
-        Some(agent) => Ok(Json(AgentView::new(&agent, state.auth().clock.now()))),
+        Some(agent) => Ok(Json(AgentView::new(
+            &agent,
+            state.auth().clock.now(),
+            state.host_files(),
+        ))),
         None => Err(ApiError::not_found()),
     }
 }
@@ -497,7 +515,7 @@ pub async fn replace_agent(
     }))
 }
 
-fn parse_agent_id(value: &str) -> Result<AgentId, ApiError> {
+pub(crate) fn parse_agent_id(value: &str) -> Result<AgentId, ApiError> {
     Uuid::parse_str(value)
         .map(AgentId::from_uuid)
         .map_err(|error| {

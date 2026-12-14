@@ -1124,6 +1124,14 @@ async fn handle_message(
     message: AgentMessage,
 ) -> bool {
     match message.payload {
+        Some(agent_message::Payload::UpdateResult(result)) => {
+            if let Err(error) =
+                crate::agent_update::record(state, identity.tenant, identity.agent, result).await
+            {
+                tracing::warn!(%error, "cannot record the agent update result");
+                return true;
+            }
+        }
         Some(agent_message::Payload::KeyUpdateAck(ack)) => {
             if ack.key_id.len() > MAX_KEY_ID_LEN {
                 return false;

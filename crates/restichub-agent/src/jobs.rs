@@ -410,6 +410,10 @@ impl Jobs {
             }
             None => {}
         }
+        if crate::update::pending() {
+            self.send(rejected(job_id, RejectReason::Busy)).await;
+            return;
+        }
         if validated
             .job()
             .steps

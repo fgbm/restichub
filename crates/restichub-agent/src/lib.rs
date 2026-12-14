@@ -40,6 +40,7 @@ pub mod service;
 pub mod setup;
 pub mod stream;
 pub mod trust;
+pub mod update;
 pub mod verify;
 #[cfg(windows)]
 mod winrepair;

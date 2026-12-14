@@ -125,6 +125,7 @@ function agent(overrides: Record<string, unknown> = {}) {
 		superseded_certificate_used_at: null,
 		protocol_version: '1.1',
 		control_plane_version: '0.4.2',
+		supports_update: false,
 		version_status: 'current',
 		status: 'active',
 		online: true,

@@ -170,7 +170,20 @@ impl KeySet {
         &self.revoked
     }
 
-    /// Makes the signature of a job with the current key (FR-PR-03). The job names its signer key.
+    pub(crate) fn sign_update(
+        &self,
+        update: &restichub_proto::agent::v1::AgentUpdateRequest,
+    ) -> restichub_proto::agent::v1::SignedAgentUpdate {
+        use ed25519_dalek::Signer as _;
+        let request = update.encode_to_vec();
+        let input = [restichub_proto::signing::AGENT_UPDATE_CONTEXT, &request].concat();
+        restichub_proto::agent::v1::SignedAgentUpdate {
+            signature: self.current.key.sign(&input).to_bytes().to_vec(),
+            signer_key_id: self.current.id().to_owned(),
+            request,
+        }
+    }
+
     pub fn sign_job(&self, job: &Job) -> SignedJob {
         sign_job(job, self.current.id(), &self.current.key)
     }

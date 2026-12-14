@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 	listPlans: vi.fn(),
 	listAlerts: vi.fn(),
 	renameAgent: vi.fn(),
+	updateAgent: vi.fn(),
 	getAgentParameters: vi.fn(),
 	replaceAgentParameters: vi.fn(),
 	listSecrets: vi.fn(),
@@ -64,6 +65,7 @@ vi.mock('#lib/api/index.ts', async (importOriginal) => {
 			listPlans: mocks.listPlans,
 			listAlerts: mocks.listAlerts,
 			renameAgent: mocks.renameAgent,
+			updateAgent: mocks.updateAgent,
 			getAgentParameters: mocks.getAgentParameters,
 			replaceAgentParameters: mocks.replaceAgentParameters,
 			listSecrets: mocks.listSecrets,
@@ -83,6 +85,7 @@ function agent(overrides: Record<string, unknown> = {}) {
 		agent_version: '0.4.2',
 		restic_version: '0.17.0',
 		control_plane_version: '0.4.2',
+		supports_update: false,
 		version_status: 'current',
 		status: 'active',
 		online: true,
@@ -200,7 +203,11 @@ describe('the host page', () => {
 		render(HostPage, { hostId: 'a_01' });
 
 		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
-		expect(screen.getByDisplayValue(/trust-server-scripts --enable/)).toBeInTheDocument();
+		expect(
+			screen.getByDisplayValue(
+				'sudo /opt/restichub-agent/bin/restichub-agent trust-server-scripts --enable'
+			)
+		).toBeInTheDocument();
 	});
 
 	it('shows the recent jobs and the plans of the host with their links', async () => {
@@ -285,6 +292,42 @@ describe('the host page', () => {
 		expect(within(danger).getByRole('button', { name: 'Revoke agent' })).toBeInTheDocument();
 	});
 
+	it('ac_ag_16 confirms the host and release before it requests an update', async () => {
+		const user = userEvent.setup();
+		const item = agent({
+			version_status: 'update_available',
+			supports_update: true,
+			control_plane_version: '0.5.0'
+		});
+		mocks.getAgent.mockResolvedValue(item);
+		render(HostPage, { hostId: 'a_01' });
+		await user.click(await screen.findByRole('button', { name: 'Update agent' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Update agent' });
+		expect(dialog).toHaveTextContent('Install version 0.5.0 on srv-db-01?');
+		expect(mocks.updateAgent).not.toHaveBeenCalled();
+		mocks.getAgent.mockResolvedValue({ ...item, update_status: 'pending' });
+		await user.click(within(dialog).getByRole('button', { name: 'Update agent' }));
+		expect(mocks.updateAgent).toHaveBeenCalledWith('a_01', '0.5.0');
+		expect(await screen.findByText('Update in progress')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Update agent' })).not.toBeInTheDocument();
+	});
+
+	it.each([
+		['admin', false, true],
+		['admin', true, false],
+		['operator', true, true]
+	] as const)(
+		'ac_ag_16 checks the role %s, connection %s and update support %s',
+		async (role, online, supports_update) => {
+			session.role = role;
+			mocks.getAgent.mockResolvedValue(
+				agent({ version_status: 'update_available', online, supports_update })
+			);
+			render(HostPage, { hostId: 'a_01' });
+			await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+			expect(screen.queryByRole('button', { name: 'Update agent' })).not.toBeInTheDocument();
+		}
+	);
 	it.each(['update_available', 'unsupported'])(
 		'ac_in_09 shows an Admin the update command for the version state %s',
 		async (version_status) => {

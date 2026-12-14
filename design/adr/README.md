@@ -64,3 +64,4 @@ To write a new record, copy [0000-template.md](0000-template.md) and use the nex
 | [0056](0056-install-from-a-release-archive.md) | The control plane installs from a release archive with one script | accepted |
 | [0057](0057-control-plane-serves-the-agent-and-restic.md) | The control plane serves the agent and restic to the hosts | accepted, changes the section "Source" of ADR-0038 |
 | [0058](0058-a-live-old-record-is-no-duplicate.md) | A live old record is not a duplicate | accepted |
+| [0059](0059-agent-update-from-the-host-page.md) | An Admin starts an agent update from the host page | accepted, supersedes decision 10 of ADR-0057 |

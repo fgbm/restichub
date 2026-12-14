@@ -457,7 +457,7 @@ async fn connect_once(
                     }
                 }
             }
-            None => {}
+            Some(control_message::Payload::AgentUpdate(_)) | None => {}
         }
     }
     if let Some(hostile) = hostile {
@@ -499,6 +499,7 @@ async fn send_hello(
     let capabilities = load.capabilities.clone().unwrap_or_else(|| {
         restichub_proto::AgentCapability::ALL
             .iter()
+            .filter(|capability| **capability != restichub_proto::AgentCapability::AgentUpdateV1)
             .map(|capability| capability.as_str().to_owned())
             .collect()
     });
