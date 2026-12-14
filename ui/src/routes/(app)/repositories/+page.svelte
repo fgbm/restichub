@@ -225,18 +225,17 @@
 	}
 
 	function meta(repository: Repository): ListMeta[] {
+		const maintained = Boolean(repository.maintenance_agent_id);
 		return [
+			repository.last_check ? null : t('repositories.meta.notChecked'),
+			maintained ? null : t('repositories.meta.noMaintenance'),
 			t(backendLabels[repository.backend.kind]),
 			{ text: backendAddress(repository), mono: true },
-			repository.last_check
-				? {
-						text: t('repositories.meta.checked', { time: ago(repository.last_check.finished_at) }),
-						time: repository.last_check.finished_at
-					}
-				: t('repositories.meta.notChecked'),
-			repository.maintenance_agent_id
-				? t('repositories.meta.maintenance', { name: maintenanceName(repository) })
-				: t('repositories.meta.noMaintenance'),
+			repository.last_check && {
+				text: t('repositories.meta.checked', { time: ago(repository.last_check.finished_at) }),
+				time: repository.last_check.finished_at
+			},
+			maintained && t('repositories.meta.maintenance', { name: maintenanceName(repository) }),
 			repository.snapshot_count != null &&
 				plural('repositories.snapshotCount', repository.snapshot_count)
 		];

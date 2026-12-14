@@ -114,8 +114,12 @@ describe('the Repositories screen maintenance', () => {
 		mocks.listRepositories.mockResolvedValue([repository({ maintenance_agent_id: null })]);
 		render(Repositories);
 
-		await screen.findByText('repo-a');
-		expect(screen.getByText('no maintenance host')).toBeInTheDocument();
+		const item = (await screen.findByText('repo-a')).closest('li') as HTMLElement;
+		// A state that is not usual comes first in line 2 (ui-principles 2.2).
+		const fields = [...item.querySelectorAll('.item__meta .item__field')].map((field) =>
+			field.textContent?.replace(/[\s·]+/g, ' ').trim()
+		);
+		expect(fields.slice(0, 2)).toEqual(['not checked', 'no maintenance host']);
 	});
 
 	it('fr_ui_01 shows the last check, the snapshot count and the state of the repository', async () => {
@@ -151,8 +155,8 @@ describe('the Repositories screen maintenance', () => {
 
 	it('fr_ui_01 says that a repository was never checked', async () => {
 		render(Repositories);
-		await screen.findByText('repo-a');
-		expect(screen.getByText('not checked')).toBeInTheDocument();
+		const item = (await screen.findByText('repo-a')).closest('li') as HTMLElement;
+		expect(item.querySelector('.item__meta .item__field')).toHaveTextContent('not checked');
 		expect(screen.queryByText(/snapshots?$/)).not.toBeInTheDocument();
 	});
 
