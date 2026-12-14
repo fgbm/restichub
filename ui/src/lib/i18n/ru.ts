@@ -1595,8 +1595,6 @@ export const ru: Record<MessageKey, string> = {
 	'hostInstallation.fromControlPlane': 'Скачивать restic с сервера управления',
 	'hostInstallation.fromControlPlaneHelp':
 		'Для хостов без интернета. Если выключено, хосты скачивают restic с GitHub.',
-	'hostInstallation.note':
-		'Настройка меняет команды установки и обновления, которые показывает ResticHub.',
 	'hostInstallation.saved': 'Настройка сохранена.',
 
 	'rules.title': 'Правила оповещений',

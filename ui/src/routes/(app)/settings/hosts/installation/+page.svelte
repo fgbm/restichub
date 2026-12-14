@@ -66,16 +66,7 @@
 				bind:checked={fromControlPlane}
 			/>
 		</Panel>
-		<p class="note">{t('hostInstallation.note')}</p>
 	{:else if loading && skeleton()}
 		<Panel><Skeleton variant="row" /></Panel>
 	{/if}
 </Page>
-
-<style>
-	.note {
-		margin: 0;
-		color: var(--rh-color-text-muted);
-		font-size: var(--rh-font-size-sm);
-	}
-</style>

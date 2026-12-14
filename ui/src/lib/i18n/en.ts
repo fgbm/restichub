@@ -1588,8 +1588,6 @@ export const en = {
 	'hostInstallation.fromControlPlane': 'Download restic from the control plane',
 	'hostInstallation.fromControlPlaneHelp':
 		'For hosts without internet access. If it is off, the hosts download restic from GitHub.',
-	'hostInstallation.note':
-		'The setting changes the install and update commands that ResticHub shows.',
 	'hostInstallation.saved': 'The setting is saved.',
 
 	'rules.title': 'Alert rules',
