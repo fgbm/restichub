@@ -356,6 +356,26 @@ The sign-in screen asks for the username and the password only. The account is i
 - **Note:** the profile holds no repository. The plan selects the repository (UC-PL-01).
 - **Status:** Blocked by #283.
 
+### UC-PF-02: Import a profile
+
+- **Actor:** an Admin or an Operator.
+- **Preconditions:** the person signs in to an organization.
+- **Main flow:**
+  1. Open "Profiles" and select "Import".
+  2. Enter a task without credentials and select "Copy prompt".
+  3. Paste a YAML document with a required text parameter.
+  4. Select "Check" and read the paths, parameter names and retention.
+  5. Select "Open in editor" and check the settings.
+  6. Select "Save".
+- **Expected result:** the check gives a draft and creates no record. The save creates one profile without plans.
+- **Alternatives:**
+  - Select the same document from a file. The draft is the same.
+  - Add an unknown field. Copy the errors. The report shows the location without the field value.
+  - Import a profile with a script. An Operator gets a refusal. An Admin reads the code and confirms it before the save.
+- **Requirements:** FR-PF-07, FR-PF-13, FR-HK-12.
+- **Acceptance criteria:** AC-PF-11 to AC-PF-14.
+- **Status:** Ready for the manual check.
+
 ### UC-PL-01: Assign a plan with a schedule
 
 - **Actor:** an Admin or an Operator.
@@ -659,6 +679,7 @@ The sign-in screen asks for the username and the password only. The account is i
 | UC-RP-02 | FR-RP-01, FR-RP-02 | AC-RP-01 | Ready on the stage |
 | UC-RP-03 | FR-SC-06, FR-PR-02 | AC-SC-06 | Ready on the stage |
 | UC-PF-01 | FR-PF-01, FR-PF-03, FR-PF-04, FR-PF-05, FR-PF-09 | AC-PF-01, AC-PF-02, AC-PF-09 | Blocked by #283 |
+| UC-PF-02 | FR-PF-07, FR-PF-13, FR-HK-12 | AC-PF-11 to AC-PF-14 | Ready for the manual check |
 | UC-PL-01 | FR-SC-01, FR-SC-11, FR-PF-10, FR-PF-11 | AC-SC-01, AC-PF-06, AC-PF-08, AC-RP-07 | Blocked by #283 |
 | UC-JOB-01 | FR-SC-01, FR-SC-02, FR-AG-05 | AC-SC-01, AC-SC-02 | Ready on the stage; blocked by #9 for the log, the summary and the dashboard |
 | UC-JOB-02 | FR-SC-09, FR-AG-10 | AC-SC-09, AC-AG-06 | Ready on the stage; blocked by #9 for the live log |

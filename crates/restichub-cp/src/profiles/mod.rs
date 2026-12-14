@@ -15,6 +15,7 @@
 //!
 //! The schedule is not a profile field: it belongs to the plan (FR-SC-01).
 
+mod import;
 mod preview;
 pub(crate) mod script_secrets;
 mod settings;
@@ -49,6 +50,7 @@ use crate::secrets::actor_user;
 use crate::server::AppState;
 use crate::validation::Reason;
 
+pub use import::*;
 pub use preview::*;
 pub(crate) use settings::compiler_profile_from_row;
 pub use settings::{

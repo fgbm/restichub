@@ -27,6 +27,7 @@
 		PreviewRequest,
 		PreviewResponse,
 		Profile,
+		ProfileImportDraft,
 		ProfileWarning,
 		Repository,
 		ScriptTemplate,
@@ -38,6 +39,7 @@
 	import RepositoryPicker from './RepositoryPicker.svelte';
 	import RetentionEditor from './RetentionEditor.svelte';
 	import RichText from './RichText.svelte';
+	import ScriptReview from './ScriptReview.svelte';
 	import ScriptsEditor from './ScriptsEditor.svelte';
 	import VariableTags from './VariableTags.svelte';
 	import VariableTextarea from './VariableTextarea.svelte';
@@ -97,11 +99,14 @@
 
 	let {
 		profileId = null,
-		copyFrom = null
+		copyFrom = null,
+		imported = null
 	}: {
 		profileId?: string | null;
 		/** A new profile starts as a copy of this profile. */
 		copyFrom?: string | null;
+		/** A new profile starts from a checked import document (AC-PF-11). */
+		imported?: ProfileImportDraft | null;
 	} = $props();
 
 	const SECTIONS = SUMMARY_ORDER;
@@ -158,8 +163,23 @@
 		JSON.stringify([draft.name, settingsOf(draft, { canEditScripts: true, existing })])
 	);
 	const dirty = $derived(!loading && stateKey !== baseline);
-	// A copy is a record that is not saved yet, even before the first change.
-	const unsavedCopy = $derived(Boolean(copyFrom) && !existing && !loading);
+	// A copy or an import is a record that is not saved yet, even before the first change.
+	const unsavedCopy = $derived((Boolean(copyFrom) || Boolean(imported)) && !existing && !loading);
+
+	// The person reads each imported script before the save. A change of a script, of its order or of
+	// a parameter voids the confirmation (AC-PF-13).
+	const reviewSettings = $derived(settingsOf(draft, { canEditScripts: true, existing }));
+	const reviewNeeded = $derived(Boolean(imported) && reviewSettings.scripts.length > 0);
+	const reviewKey = $derived(JSON.stringify([reviewSettings.scripts, reviewSettings.parameters]));
+	let reviewedKey = $state<string | null>(null);
+	let reviewOpen = $state(false);
+	const reviewPending = $derived(reviewNeeded && reviewedKey !== reviewKey);
+
+	function confirmReview(): void {
+		reviewedKey = reviewKey;
+		reviewOpen = false;
+		void save();
+	}
 	const allOpen = $derived(SECTIONS.every((key) => open[key]));
 
 	function messageOf(problem: unknown): string {
@@ -214,7 +234,9 @@
 				draft = draftFromProfile(found);
 			} else {
 				const source = copyFrom ? profileList.find((item) => item.id === copyFrom) : undefined;
-				if (source) {
+				if (imported) {
+					draft = draftFromProfile(imported);
+				} else if (source) {
 					draft = draftFromProfile(source);
 					draft.name = t('profiles.copyName', { name: source.name });
 				} else {
@@ -363,6 +385,10 @@
 	let confirmOverrides = $state(false);
 
 	function requestSave(): void {
+		if (reviewPending) {
+			reviewOpen = true;
+			return;
+		}
 		if (lostOverrides) {
 			confirmOverrides = true;
 			return;
@@ -618,6 +644,15 @@
 	{#snippet banners()}
 		{#if formError}
 			<Alert tone="danger" title={formError} />
+		{/if}
+		{#if reviewPending}
+			<Alert tone="attention" title={t('pe.review.banner')}>
+				{#snippet actions()}
+					<Button size="sm" icon="eye" onclick={() => (reviewOpen = true)}>
+						{t('pe.review.open')}
+					</Button>
+				{/snippet}
+			</Alert>
 		{/if}
 		{#if refused}
 			<Alert tone="danger" title={t('pe.param.refusedTitle', { names: refused.names.join(', ') })}>
@@ -1101,6 +1136,15 @@
 		{/snippet}
 	</SidePanel>
 </RecordPage>
+
+{#if reviewNeeded}
+	<ScriptReview
+		bind:open={reviewOpen}
+		scripts={reviewSettings.scripts}
+		parameters={reviewSettings.parameters}
+		onconfirm={confirmReview}
+	/>
+{/if}
 
 <ConfirmDialog
 	bind:open={confirmOverrides}

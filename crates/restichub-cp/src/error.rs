@@ -228,6 +228,11 @@ impl ApiError {
         error
     }
 
+    pub(crate) fn at_position(mut self, line: u64, column: u64) -> Self {
+        self.records.get_or_insert_with(Default::default).position = Some((line, column));
+        self
+    }
+
     /// Creates a `400 invalid_argument` error for a field, with the cause of the failure and no
     /// reason.
     ///
@@ -458,7 +463,7 @@ impl ApiError {
         let mut error = Self::new(StatusCode::CONFLICT, code, "Conflict");
         error.records = Some(Box::new(Records {
             blockers: Some(blockers),
-            parameters: Vec::new(),
+            ..Records::default()
         }));
         error
     }
@@ -472,8 +477,8 @@ impl ApiError {
     pub fn parameters(field: impl Into<String>, reason: Reason, names: Vec<String>) -> Self {
         let mut error = Self::invalid_field(field, reason);
         error.records = Some(Box::new(Records {
-            blockers: None,
             parameters: names,
+            ..Records::default()
         }));
         error
     }
@@ -506,11 +511,11 @@ impl ApiError {
     }
 }
 
-/// The records and the parameter names of a refusal, boxed together.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Records {
     blockers: Option<Blockers>,
     parameters: Vec<String>,
+    position: Option<(u64, u64)>,
 }
 
 /// In seconds.
@@ -532,6 +537,12 @@ pub(crate) fn cause_chain(error: &dyn StdError) -> String {
 
 /// In seconds.
 const STATEMENT_TIMEOUT_RETRY_AFTER: u64 = 5;
+
+impl From<tokio::task::JoinError> for ApiError {
+    fn from(error: tokio::task::JoinError) -> Self {
+        Self::internal(cause_chain(&error))
+    }
+}
 
 impl From<DbError> for ApiError {
     fn from(error: DbError) -> Self {
@@ -618,6 +629,7 @@ pub struct InternalCause(pub String);
 
 impl IntoResponse for ApiError {
     fn into_response(mut self) -> Response {
+        let position = self.records.as_ref().and_then(|records| records.position);
         let body = ProblemBody {
             type_: "about:blank".to_owned(),
             title: self.title.to_owned(),
@@ -627,6 +639,8 @@ impl IntoResponse for ApiError {
             request_id: String::new(),
             field: self.field,
             reason: self.reason.map(|reason| reason.as_str().to_owned()),
+            line: position.map(|(line, _)| line),
+            column: position.map(|(_, column)| column),
             blockers: self
                 .records
                 .as_mut()
@@ -671,6 +685,12 @@ pub struct ProblemBody {
     /// In snake_case; only `invalid_argument` sets it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Starts at 1 in the YAML document.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
+    /// Starts at 1 in the YAML document.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u64>,
     /// The records that block a delete, and the plans that a change would leave without a required
     /// parameter. Only the `*_in_use` codes, `repository_has_active_job` and
     /// `parameter_missing_in_plans` set it.

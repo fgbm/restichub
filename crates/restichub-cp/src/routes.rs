@@ -741,6 +741,15 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: "post",
+        path: "/api/v1/profiles/import/validate",
+        access: Access::Protected(Operation::ProfilesWrite),
+        handler: || {
+            routes!(crate::profiles::validate_profile_import)
+                .layer(axum::extract::DefaultBodyLimit::max(SCRIPT_BODY_LIMIT))
+        },
+    },
+    Route {
+        method: "post",
         path: "/api/v1/profiles/preview",
         access: Access::Protected(Operation::ProfilesRead),
         handler: || {

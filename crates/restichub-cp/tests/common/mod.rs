@@ -169,6 +169,9 @@ pub fn write_body(
         ("PATCH", "/api/v1/profiles/{id}") => Some(json!({
             "paths": {"all": ["/srv"]},
         })),
+        ("POST", "/api/v1/profiles/import/validate") => Some(json!({
+            "yaml": "format: restichub/profile/v1\nprofile: {name: test, paths: {linux: [/srv]}}"
+        })),
         ("POST", "/api/v1/profiles/preview") => Some(json!({
             "name": format!("matrix-profile-{index}"),
             "paths": {"all": ["/srv"]},

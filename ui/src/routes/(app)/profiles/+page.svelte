@@ -169,6 +169,13 @@
 		void goto(target);
 	}
 
+	function openImport(): void {
+		const target = `${resolve('/(app)/profiles/new')}?import=1`;
+		// The address is the resolved path of the new profile page with a query.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(target);
+	}
+
 	function openCreate(): void {
 		void goto(resolve('/(app)/profiles/new'));
 	}
@@ -213,6 +220,7 @@
 >
 	{#snippet actions()}
 		{#if canWrite}
+			<Button icon="upload" onclick={openImport}>{t('profiles.import')}</Button>
 			<Button variant="primary" icon="plus" onclick={openCreate}>{t('profiles.add')}</Button>
 		{/if}
 	{/snippet}

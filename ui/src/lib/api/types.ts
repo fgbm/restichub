@@ -373,6 +373,12 @@ export type UpdateProfileRequest = components['schemas']['UpdateProfileRequest']
 /** A warning that the save-time compile reported (FR-PF-05). */
 export type ProfileWarning = components['schemas']['ProfileWarning'];
 
+/** The new profile that a profile import gives, before it is saved. */
+export type ProfileImportDraft = components['schemas']['ProfileImportDraft'];
+
+/** The result of a profile import check. The server stores nothing. */
+export type ProfileImportResponse = components['schemas']['ProfileImportResponse'];
+
 /** A plan that the saved profile no longer compiles for (FR-SC-11). */
 export type PlanWarning = components['schemas']['PlanWarning'];
 

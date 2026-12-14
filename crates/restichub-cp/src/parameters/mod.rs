@@ -705,14 +705,10 @@ pub fn check_templates<'a>(
 ///
 /// The error is `parameter_not_allowed` on that field.
 pub fn check_maintenance(value: &str, field: &str) -> Result<(), ApiError> {
-    match restichub_compiler::parameter_names(value).first() {
-        Some(name) => Err(ApiError::invalid_field_cause(
-            field,
-            Reason::ParameterNotAllowed,
-            format!("the parameter {name} cannot expand in this field"),
-        )),
-        None => Ok(()),
+    if !restichub_compiler::parameter_names(value).is_empty() {
+        return Err(ApiError::invalid_field(field, Reason::ParameterNotAllowed));
     }
+    Ok(())
 }
 
 /// Checks that each parameter variable of a script names a declared parameter (FR-PF-05).

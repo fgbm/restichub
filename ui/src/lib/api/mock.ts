@@ -87,6 +87,7 @@ import type {
 	PreviewResponse,
 	PreviewScheduleRequest,
 	Profile,
+	ProfileImportResponse,
 	ProfileResponse,
 	Repository,
 	ResetPasswordRequest,
@@ -119,6 +120,10 @@ import type {
 } from './types';
 
 import { nextRunsFromCron } from '#lib/schedule.ts';
+// The examples come straight from their files: the import model reaches the service, which loads
+// this mock with a top-level await.
+import EXAMPLE_FILES from '../examples/profile.yaml?raw';
+import EXAMPLE_SCRIPT from '../examples/profile-script.yaml?raw';
 import { detailOf, logPageOf, SCRIPTED_PLAN } from './mock-jobs';
 
 const REDACTED = '<redacted>';
@@ -2567,6 +2572,83 @@ export class MockApiService {
 			time_zone: request.time_zone,
 			runs: nextRunsFromCron(request.cron, request.time_zone, count)
 		};
+	}
+
+	// The mock has no YAML parser: it knows the two examples of the prompt by their exact text, and
+	// it refuses any other text at its first position.
+	async validateProfileImport(yaml: string): Promise<ProfileImportResponse> {
+		const options = {
+			use_fs_snapshot: false,
+			one_file_system: false,
+			exclude_caches: false,
+			limit_upload_kib: 0,
+			limit_download_kib: 0,
+			priority: 'normal' as const,
+			stall_timeout_minutes: 60,
+			max_duration_minutes: 2880
+		};
+		const base = { excludes: [], exclude_files: [], tags: [], options, scripts: [], check: null };
+		if (yaml === EXAMPLE_FILES) {
+			return {
+				profile: {
+					...base,
+					name: 'Site uploads',
+					paths: { all: [], windows: [], linux: ['/srv/{{param.site}}/uploads'], macos: [] },
+					excludes: ['*.tmp'],
+					parameters: [
+						{
+							name: 'site',
+							kind: 'text',
+							required: true,
+							description: 'Site directory under /srv',
+							hidden: false
+						}
+					],
+					retention: { keep_daily: 7, keep_weekly: 4 }
+				},
+				warnings: []
+			};
+		}
+		if (yaml === EXAMPLE_SCRIPT) {
+			return {
+				profile: {
+					...base,
+					name: 'PostgreSQL app dump',
+					paths: { all: [], windows: [], linux: ['/var/backups/restichub/app.dump'], macos: [] },
+					parameters: [
+						{
+							name: 'app_pg_password',
+							kind: 'secret',
+							required: true,
+							description: 'Password for the local PostgreSQL backup role',
+							hidden: false
+						}
+					],
+					scripts: [
+						{
+							name: 'Dump the app database',
+							interpreter: 'bash',
+							phase: 'before',
+							timeout_seconds: 3600,
+							failure_policy: 'abort_backup',
+							env: [{ name: 'PGPASSWORD', kind: 'parameter', value: 'app_pg_password' }],
+							body: EXAMPLE_SCRIPT.split('      body: |\n')[1].replace(/^ {8}/gm, '')
+						}
+					],
+					retention: null
+				},
+				warnings: []
+			};
+		}
+		throw new ApiError({
+			status: 400,
+			code: 'invalid_argument',
+			title: 'Bad Request',
+			field: 'yaml',
+			reason: 'yaml_invalid',
+			line: 1,
+			column: 1
+		});
 	}
 
 	async previewProfile(request: PreviewRequest): Promise<PreviewResponse> {

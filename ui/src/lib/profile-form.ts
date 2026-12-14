@@ -7,6 +7,7 @@ import type {
 	JobLimitDefaults,
 	ParameterKind,
 	Profile,
+	ProfileImportDraft,
 	ProfileParameter
 } from '#lib/api/index.ts';
 import { formatMinutes } from '#lib/format.ts';
@@ -198,7 +199,7 @@ export function blankParameter(kind: ParameterKind = 'text'): ProfileParameterDr
 	return { key: newKey(), name: '', kind, required: false, defaultValue: '', description: '' };
 }
 
-export function draftFromProfile(profile: Profile): ProfileDraft {
+export function draftFromProfile(profile: ProfileImportDraft): ProfileDraft {
 	const draft = emptyDraft();
 	const options = profile.options;
 	draft.name = profile.name;

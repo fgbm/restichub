@@ -197,6 +197,7 @@ const FIXTURES: &[(&str, Fixture)] = &[
     ("/api/v1/jobs/{id}/logs", Fixture::Object(Object::Job)),
     ("/api/v1/profiles", Fixture::Collection),
     ("/api/v1/profiles/defaults", Fixture::Collection),
+    ("/api/v1/profiles/import/validate", Fixture::Exempt),
     ("/api/v1/profiles/{id}", Fixture::Object(Object::Profile)),
     // The draft preview names the agent, the stored profile and the repository in the body.
     ("/api/v1/profiles/preview", Fixture::BodyIds),

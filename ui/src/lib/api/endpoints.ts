@@ -69,6 +69,7 @@ export const endpoints = {
 		defaults: '/profiles/defaults',
 		create: '/profiles',
 		preview: '/profiles/preview',
+		importValidate: '/profiles/import/validate',
 		byId: (id: string) => `/profiles/${encodeURIComponent(id)}`,
 		usage: (id: string) => `/profiles/${encodeURIComponent(id)}/usage`
 	},

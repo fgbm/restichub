@@ -71,6 +71,7 @@ import type {
 	PreviewResponse,
 	PreviewScheduleRequest,
 	Profile,
+	ProfileImportResponse,
 	ProfileResponse,
 	RenameAgentRequest,
 	Repository,
@@ -207,6 +208,8 @@ export interface ApiService {
 	profileUsage(id: string): Promise<UsageView>;
 	/** The compiled steps of a profile draft for one agent, with masked secrets (FR-PF-04). */
 	previewProfile(request: PreviewRequest): Promise<PreviewResponse>;
+	/** Checks a profile document in YAML and gives the new profile. Stores nothing. */
+	validateProfileImport(yaml: string): Promise<ProfileImportResponse>;
 
 	/** The plans of the tenant (FR-SC-01). */
 	listPlans(): Promise<Plan[]>;
@@ -411,6 +414,8 @@ const httpService: ApiService = {
 	deleteProfile: (id) => api.delete<void>(endpoints.profiles.byId(id)),
 	profileUsage: (id) => api.get<UsageView>(endpoints.profiles.usage(id)),
 	previewProfile: (request) => api.post<PreviewResponse>(endpoints.profiles.preview, request),
+	validateProfileImport: (yaml) =>
+		api.post<ProfileImportResponse>(endpoints.profiles.importValidate, { yaml }),
 
 	listPlans: () => allPages<Plan>(endpoints.plans.list),
 	createPlan: (request) => api.post<PlanResponse>(endpoints.plans.create, request),

@@ -2621,7 +2621,99 @@ export const en = {
 	'tenants.hostCount.few': '{n} hosts',
 	'tenants.hostCount.many': '{n} hosts',
 	'tenants.hostCount.other': '{n} hosts',
-	'audit.searchByName': 'Search by object or actor name, or action code'
+	'audit.searchByName': 'Search by object or actor name, or action code',
+	'profiles.import': 'Import',
+	'pi.title': 'Import profile',
+	'pi.prompt.title': 'Prompt for an AI assistant',
+	'pi.prompt.lead':
+		'Copy the prompt to an AI assistant of your choice. ResticHub sends nothing to the assistant.',
+	'pi.prompt.taskLabel': 'Task',
+	'pi.prompt.taskHelp':
+		'Optional. The prompt adds this text at the end. ResticHub does not keep it. Do not write a secret here.',
+	'pi.prompt.taskPlaceholder': 'e.g. Back up /srv/www on Linux hosts and keep 14 daily snapshots',
+	'pi.prompt.show': 'Show prompt',
+	'pi.prompt.copy': 'Copy prompt',
+	'pi.prompt.copied': 'Prompt copied',
+	'pi.prompt.noScriptsNote':
+		'The prompt has no script fields, because you do not have the right to change scripts.',
+	'pi.prompt.intro':
+		'Make one ResticHub profile. Ask about the operating systems, folders, run conditions and behavior on errors that the task does not give. Do not ask for secrets. If the task cannot be done with this format, explain why. When the task is clear, return only one YAML document without Markdown. When you correct the document, return it in full.',
+	'pi.prompt.fields':
+		'The root holds format: restichub/profile/v1 and the object profile. The object profile can hold only these fields.\n• name: a name of at most 100 characters.\n• paths: an object with lists of absolute paths under the keys linux, windows, macos or all. At least one path is necessary. Write each path and pattern in single quotes.\n• excludes, exclude_files, tags: lists of strings. A tag cannot hold a comma or start with restichub-.\n• parameters: a list of declarations with name, kind (text or secret), required and an optional description. Each name is unique and matches ^[a-z][a-z0-9_]{0,63}$. Use required: true when there is no agreed text default_value. A secret has no value and no default_value. The reference {{param.site}} is allowed only for a text parameter in paths, excludes, exclude_files and tags. Write the root of each path explicitly.\n• options: the booleans one_file_system, exclude_caches, use_fs_snapshot (Windows only), priority (normal or low), the integers limit_upload_kib and limit_download_kib in KiB/s, stall_timeout_minutes (5–10080), max_duration_minutes (0–43200).\n• retention: only when the task asks for it. The positive integers keep_last, keep_hourly, keep_daily, keep_weekly, keep_monthly, keep_yearly, or the string keep_within such as `30d`.\n• check: only when the task asks for it. read_data_subset is a string with an integer percent from `1%` to `100%` or a group `n/t`, where 1 ≤ n ≤ t.',
+	'pi.prompt.scripts':
+		'• scripts: only when the task needs them. A list of at most 32 scripts, together at most 1 MiB. Each script has name, interpreter (bash, sh, powershell or cmd), phase (before, after, on_success, on_error or finally), timeout_seconds (1–86400), failure_policy (abort_backup or continue), body (a YAML block | of at most 64 KiB) and an optional list env. The sequence in a phase is the sequence of the list.\n\nAn env variable has name, kind and value. For a parameter, use {name: PGPASSWORD, kind: parameter, value: app_pg_password} and declare app_pg_password with kind: secret in parameters. For a fixed text that is not secret, use kind: string. In body, read the variables from the environment with the means of the interpreter. Do not put references in the code. Do not put secrets in arguments, files or output. Do not use eval and do not download code. Do not send a secret to an address that a text parameter can change.\n\nFor a necessary dump, use before and abort_backup. On an error, stop the script with an exit code that is not zero. Make the path of the finished dump agree with paths. Do not replace a good dump when the preparation fails.',
+	'pi.prompt.noScripts':
+		'The field scripts is not available. If the task needs a script, for example a database dump, do not replace it with a file backup. Say that this profile cannot be made without a script.',
+	'pi.prompt.avoid':
+		'Leave out the fields that the task does not need. Do not add a host assignment, a schedule, a repository, IDs, secret_ref, template_id, hooks, values of a host or a plan, free restic flags, YAML anchors or aliases.',
+	'pi.prompt.example': 'Example:',
+	'pi.prompt.scriptExample': 'Example with a script:',
+	'pi.prompt.task': 'Task:',
+	'pi.yaml.title': 'Profile document',
+	'pi.yaml.label': 'YAML',
+	'pi.yaml.help': 'Paste the answer of the AI assistant, or select a .yaml or .yml file in UTF-8.',
+	'pi.file.select': 'Select file',
+	'pi.file.type': 'Select a file with the extension .yaml or .yml.',
+	'pi.file.size': 'The file is larger than 3 MiB.',
+	'pi.file.encoding': 'The file is not UTF-8 text.',
+	'pi.file.replaceTitle': 'Replace the text?',
+	'pi.file.replaceBody': 'The file {name} replaces the text in the field.',
+	'pi.file.replace': 'Replace',
+	'pi.check': 'Check',
+	'pi.empty': 'Paste a document or select a file.',
+	'pi.stale': 'The text changed after the check. Check it again.',
+	'pi.error.position': 'Line {line}, column {column}',
+	'pi.error.line': 'Line {line}',
+	'pi.error.copy': 'Copy errors',
+	'pi.error.copied': 'Errors copied',
+	'pi.error.fence': 'Remove the Markdown code block marks (```) around the document.',
+	'pi.error.forbidden':
+		'The document has scripts. You do not have the right to change scripts, so ResticHub refused the whole document.',
+	'pi.copy.lead':
+		'ResticHub refused the profile document. Correct the document and return it in full.',
+	'pi.result.title': 'Check result',
+	'pi.result.valid': 'The document is correct. ResticHub saved nothing.',
+	'pi.result.scope': 'Applies to',
+	'pi.scope.all': 'All operating systems',
+	'pi.scope.only': '{os} only',
+	'pi.result.paths': 'Paths',
+	'pi.result.broad': 'The path {path} holds a whole disk.',
+	'pi.result.retention': 'Retention removes old snapshots: {rules}.',
+	'pi.result.required': 'Values that a host or a plan must supply: {names}.',
+	'pi.result.scripts': 'Scripts: {count}. Before the save, you read their code.',
+	'pi.copyFailed':
+		'The browser did not let ResticHub copy the text. Select the text and copy it manually.',
+	'pi.result.warnings': 'The profile will have warnings.',
+	'pi.open': 'Open in editor',
+	'pi.readonly': 'Your role cannot create a profile.',
+	'reason.yaml_invalid': 'The text is not a correct YAML document.',
+	'reason.yaml_duplicate_key': 'The key occurs two times.',
+	'reason.yaml_unknown_field': 'The format does not have this field.',
+	'reason.yaml_missing_field': 'A necessary field is missing.',
+	'reason.yaml_limit': 'The document is too large or too deep.',
+	'reason.yaml_version': 'The document must start with format: restichub/profile/v1.',
+	'reason.no_compatible_os':
+		'No operating system can run this profile. Add paths for an operating system, or remove the options that it does not support.',
+	'pe.review.title': 'Imported scripts',
+	'pe.review.subtitle':
+		'Each script runs on the host as root or LocalSystem. A format check does not make the code safe.',
+	'pe.review.banner': 'Read the code of the imported scripts before you save the profile.',
+	'pe.review.open': 'Read scripts',
+	'pe.review.confirm':
+		'I read the code, the variables and the failure policy of each script in this version.',
+	'pe.review.save': 'Confirm and save',
+	'pe.review.needConfirm': 'Select the confirmation first.',
+	'pe.review.secret': 'Gets a secret',
+	'pe.review.timeoutDefault': 'one hour',
+	'pe.review.timeout': '{count} s',
+	'pe.review.variables': 'Variables',
+	'pe.review.noVariables': 'No variables',
+	'pe.review.fromParameter': 'parameter {name}',
+	'pe.review.fromText': 'text {value}',
+	'pe.review.fromSecret': 'secret',
+	'pe.review.parameters': 'Parameters',
+	'pe.review.required': 'required',
+	'pe.review.optional': 'optional'
 } as const;
 
 export type MessageKey = keyof typeof en;

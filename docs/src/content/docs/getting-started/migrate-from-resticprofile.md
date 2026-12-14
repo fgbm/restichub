@@ -3,7 +3,7 @@ title: Migrate from resticprofile
 description: How to move the backups of a resticprofile configuration to ResticHub profiles, plans and repositories.
 ---
 
-resticprofile keeps the settings of restic in a configuration file on each host. ResticHub keeps them on the control plane. This page maps the settings of resticprofile to ResticHub. ResticHub has no import function. You create the objects in the web UI.
+resticprofile keeps the settings of restic in a configuration file on each host. ResticHub keeps them on the control plane. This page maps the settings of resticprofile to ResticHub. The [profile import](/restichub/guides/import-profile/) accepts the ResticHub YAML format only. Create the objects below in the web UI.
 
 ## What stays the same
 

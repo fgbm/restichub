@@ -1,0 +1,14 @@
+format: restichub/profile/v1
+profile:
+  name: 'Site uploads'
+  parameters:
+    - name: site
+      kind: text
+      required: true
+      description: 'Site directory under /srv'
+  paths:
+    linux: ['/srv/{{param.site}}/uploads']
+  excludes: ['*.tmp']
+  retention:
+    keep_daily: 7
+    keep_weekly: 4
