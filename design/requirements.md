@@ -296,7 +296,7 @@ FR-IN-03, FR-IN-04 and FR-IN-05 are out of the MVP. The MVP installs an agent by
 | NFR-PERF-01 | One CP instance (2 vCPU, 4 GB RAM) serves 500 connected agents. Target for 1.0: 2000. |
 | NFR-PERF-02 | From "Run" in the UI to the restic start on an online agent: 3 s or less. |
 | NFR-PERF-03 | Progress shows in the UI 2 s or less after the agent sends it. |
-| NFR-PERF-04 | A load test with emulated agents runs before each release. The release procedure in [CONTRIBUTING.md](../CONTRIBUTING.md) runs bench S2 on the release candidate and attaches the report to the draft release. |
+| NFR-PERF-04 | Maintainers can run [bench S2](../bench/s2/README.md) on request in a lab. The test uses emulated agents and gives a report for AC-NFR-01. |
 
 ### 4.4. Compatibility
 
