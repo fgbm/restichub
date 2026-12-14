@@ -14,6 +14,7 @@ Use the shared components of [ui/COMPONENTS.md](../../ui/COMPONENTS.md). They ap
 6. A record page shows one sentence that defines one record, for example "A host is a computer of the organization with the ResticHub agent." The list page of the record shows the same sentence. Thus the sentence says what one record is, and not what the collection is. Do not add a second sentence about the form. Put a fact that a person needs in the hint of the field or of the section.
 7. A record page shows the delete and other destructive actions only in the section «Dangerous actions» at the end of the page.
 8. A section keeps its subnav on each page of the section: on the list and on the record page. Thus the content column does not move between the pages.
+9. A row of tabs or a subnav does not scroll sideways, because a person does not see the entries outside the window. On a narrow window, the tabs that do not fit go to the menu "More", and the current tab stays in the row. A subnav becomes one menu button that shows the current entry.
 
 ## 2. Lists and tables
 

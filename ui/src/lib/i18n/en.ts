@@ -26,6 +26,7 @@ export const en = {
 	'nav.platform.audit': 'Audit',
 	'nav.settings': 'Settings',
 	'nav.primary': 'Primary navigation',
+	'nav.more': 'More',
 
 	// Top bar
 	'topbar.tenant': 'Organization',

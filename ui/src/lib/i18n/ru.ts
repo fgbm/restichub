@@ -27,6 +27,7 @@ export const ru: Record<MessageKey, string> = {
 	'nav.platform.audit': 'Аудит',
 	'nav.settings': 'Настройки',
 	'nav.primary': 'Основная навигация',
+	'nav.more': 'Ещё',
 
 	// Top bar
 	'topbar.tenant': 'Организация',

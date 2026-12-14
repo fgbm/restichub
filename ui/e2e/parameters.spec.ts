@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { openTab } from './shell';
 
 // The parameter of a profile: the host stores a value, the plan reads it, and the plan saves with
 // its own overrides (FR-PF-09 to FR-PF-12, AC-PF-06, AC-PF-08, ADR-0047). The mock holds the
@@ -223,7 +224,7 @@ test('fr_pf_03_the_list_stays_in_the_window_of_a_narrow_page', async ({ page }) 
 	await sample(page);
 	await signIn(page);
 
-	await nav(page).getByRole('link', { name: 'Profiles', exact: true }).click();
+	await openTab(page, 'Profiles');
 	await page.getByRole('link', { name: 'db-nightly' }).click();
 	await page.getByRole('button', { name: 'Expand all', exact: true }).click();
 
