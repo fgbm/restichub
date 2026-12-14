@@ -105,6 +105,41 @@
 	const restoreHref = $derived(`${resolve('/(app)/restore')}?target=${encodeURIComponent(hostId)}`);
 	const canWrite = $derived(getSession()?.role === 'admin');
 	let updateOpen = $state(false);
+	let confirmUpdate = $state(false);
+	let target = $state({ id: '', hostname: '', version: '' });
+	let sending = $state(false);
+	let updateError = $state<string | null>(null);
+
+	function askUpdate(item: Agent): void {
+		target = { id: item.id, hostname: item.hostname, version: item.control_plane_version };
+		updateError = null;
+		confirmUpdate = true;
+	}
+
+	async function updateAgent(): Promise<void> {
+		if (sending) return;
+		sending = true;
+		updateError = null;
+		try {
+			await service.updateAgent(target.id, target.version);
+			confirmUpdate = false;
+			if (agent?.id === target.id) agent = { ...agent, update_status: 'pending' };
+			await refresh();
+		} catch (problem) {
+			updateError =
+				problem instanceof ApiError && problem.status === 409
+					? t('hosts.updateConflict')
+					: messageOf(problem);
+		} finally {
+			sending = false;
+		}
+	}
+
+	$effect(() => {
+		if (agent?.update_status !== 'pending') return;
+		const timer = setInterval(() => reader.notify(), 5000);
+		return () => clearInterval(timer);
+	});
 	// An Operator sets the text values; the role that the server needs decides the secret value
 	// (ADR-0047).
 	const canSetText = $derived(['admin', 'operator'].includes(getSession()?.role ?? ''));
@@ -133,6 +168,8 @@
 				canSetText ? service.listSecrets() : Promise.resolve([] as Secret[])
 			]);
 		if (agentResult.status === 'rejected') throw agentResult.reason;
+		if (agent?.update_status === 'pending' && agentResult.value.update_status === 'installed')
+			pushToast('success', t('hosts.update.installed'));
 		agent = agentResult.value;
 		users = userList.status === 'fulfilled' ? userList.value : [];
 		jobs = keepUnchanged(
@@ -572,6 +609,20 @@
 {/snippet}
 
 <Dialog
+	bind:open={confirmUpdate}
+	title={t('hosts.updateNow')}
+	description={t('hosts.updateConfirm', { host: target.hostname, version: target.version })}
+>
+	{#if updateError}<Alert tone="danger" title={updateError} />{/if}
+	{#snippet footer()}
+		<Button disabled={sending} onclick={() => (confirmUpdate = false)}>{t('common.cancel')}</Button>
+		<Button variant="primary" disabled={sending} onclick={updateAgent}
+			>{t('hosts.updateNow')}</Button
+		>
+	{/snippet}
+</Dialog>
+
+<Dialog
 	bind:open={updateOpen}
 	size="lg"
 	title={t('hosts.updateTitle')}
@@ -652,12 +703,19 @@
 				<dt>{t('hosts.version')}</dt>
 				<dd>
 					<span class="mono">{agent.agent_version}</span>
-					{#if agent.version_status === 'update_available' && active}
+					{#if agent.update_status && active && (agent.update_status === 'pending' || (agent.update_status !== 'installed' && agent.version_status === 'update_available'))}
+						<Badge tone="warning">{t(`hosts.update.${agent.update_status}`)}</Badge>
+					{:else if agent.version_status === 'update_available' && active}
 						<Badge tone="warning">{t('hosts.versionUpdate')}</Badge>
 					{:else if agent.version_status === 'unsupported'}
 						<Badge tone="danger">{t('hosts.versionUnsupported')}</Badge>
 					{/if}
-					{#if canWrite && active && ['update_available', 'unsupported'].includes(agent.version_status)}
+					{#if canWrite && active && agent.update_status !== 'pending' && ['update_available', 'unsupported'].includes(agent.version_status)}
+						{#if agent.online && agent.supports_update && agent.version_status === 'update_available'}
+							<Button size="sm" onclick={() => agent && askUpdate(agent)}
+								>{t('hosts.updateNow')}</Button
+							>
+						{/if}
 						<Button size="sm" onclick={() => (updateOpen = true)}>{t('hosts.howToUpdate')}</Button>
 					{/if}
 				</dd>
@@ -898,7 +956,7 @@
 						title={t('hosts.serverScripts.risk')}
 					/>
 				{:else}
-					<p class="lead">{t('hosts.serverScripts.enableHint')}</p>
+					<p class="lead">{t(`scripts.enable.${hostOs(agent.os)}`)}</p>
 					<CopyField value={enableCommand(agent.os)} />
 				{/if}
 			</ProfileSection>

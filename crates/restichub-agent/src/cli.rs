@@ -62,6 +62,7 @@ pub enum Command {
     ResticUpdate(UpdateOptions),
     UninstallService,
     Run,
+    ApplyUpdate,
     Status,
     /// Turns the local trust mode for server scripts on or off (FR-HK-08, ADR-0037).
     TrustServerScripts {
@@ -129,6 +130,7 @@ pub fn parse(args: Vec<String>) -> Result<Command> {
             _ => bail!("use `restic update`"),
         },
         "uninstall-service" => Ok(Command::UninstallService),
+        "apply-update" if rest.is_empty() => Ok(Command::ApplyUpdate),
         "run" => Ok(Command::Run),
         "status" => Ok(Command::Status),
         "trust-server-scripts" => parse_trust(rest),

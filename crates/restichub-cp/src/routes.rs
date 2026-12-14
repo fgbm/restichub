@@ -435,6 +435,15 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: "post",
+        path: "/api/v1/agents/{id}/update",
+        access: Access::Protected(Operation::AgentsWrite),
+        handler: || {
+            routes!(crate::agent_update::update_agent)
+                .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
+        },
+    },
+    Route {
+        method: "post",
         path: "/api/v1/agents/{id}/revoke",
         access: Access::Protected(Operation::AgentsWrite),
         handler: || routes!(crate::agents::revoke_agent),

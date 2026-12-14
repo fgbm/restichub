@@ -165,6 +165,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{id}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["update_agent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alert-rules": {
         parameters: {
             query?: never;
@@ -1792,6 +1808,8 @@ export interface components {
              *     replaced. It can mean a copy of the old key (T17).
              */
             superseded_certificate_used_at?: string | null;
+            supports_update: boolean;
+            update_status?: components["schemas"]["UpdateStatus"] | null;
             version_status: components["schemas"]["AgentVersionStatus"];
         };
         AlertCounts: {
@@ -3982,6 +4000,9 @@ export interface components {
             /** @description True when the account holds the installation-wide right (ADR-0029). */
             platform_admin?: boolean | null;
         };
+        UpdateAgentRequest: {
+            version: string;
+        };
         UpdateAlertRulesRequest: {
             /** @description The rules to change. A kind that is absent keeps its setting. */
             items: components["schemas"]["AlertRuleView"][];
@@ -4081,6 +4102,8 @@ export interface components {
             /** Format: int32 */
             timeout_seconds?: number | null;
         };
+        /** @enum {string} */
+        UpdateStatus: "pending" | "installed" | "rolled_back" | "failed" | "busy";
         /** @description Absent fields leave the value unchanged. */
         UpdateUserRequest: {
             disabled?: boolean | null;
@@ -4683,6 +4706,67 @@ export interface operations {
             };
             /** @description The agent is not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    update_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the agent. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAgentRequest"];
+            };
+        };
+        responses: {
+            /** @description The control plane sent the update request. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The role is not sufficient. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The agent is not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The agent cannot start this update. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

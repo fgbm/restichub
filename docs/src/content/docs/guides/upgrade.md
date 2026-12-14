@@ -259,6 +259,10 @@ If a step after the rename fails, the script prints the commands that start the 
 
 You do not register the host again. The identity, the restic record and the trust mode stay.
 
+For an online agent that supports updates, an Admin can select **Update agent** in the **General** section. Check the host and the version. Confirm the update. The agent refuses an update during a job. If the new agent cannot connect in five minutes, the helper restores the previous agent. The audit log shows the request and the result.
+
+Use the manual procedure for the first upgrade of an older agent.
+
 1. Open the page of the host as an Admin.
 2. In the section "General", select "How to update". The button shows if the agent is older than the control plane.
 3. Copy the command.

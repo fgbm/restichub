@@ -142,6 +142,7 @@ export interface ApiService {
 	searchAgents(query: AgentQuery): Promise<AgentListResponse>;
 	getAgent(id: string): Promise<Agent>;
 	renameAgent(id: string, hostname: string): Promise<Agent>;
+	updateAgent(id: string, version: string): Promise<void>;
 	revokeAgent(id: string): Promise<void>;
 	/** A token bound to the host: the enrollment keeps the identifier and the plans (FR-ID-01). */
 	reenrollAgent(id: string): Promise<EnrollmentTokenCreated>;
@@ -353,6 +354,7 @@ const httpService: ApiService = {
 	getAgent: (id) => api.get<Agent>(endpoints.agents.byId(id)),
 	renameAgent: (id, hostname) =>
 		api.patch<Agent>(endpoints.agents.byId(id), { hostname } satisfies RenameAgentRequest),
+	updateAgent: (id, version) => api.post<void>(endpoints.agents.update(id), { version }),
 	revokeAgent: (id) => api.post<void>(endpoints.agents.revoke(id)),
 	reenrollAgent: (id) => api.post<EnrollmentTokenCreated>(endpoints.agents.reenroll(id), {}),
 	replaceAgent: (id, oldAgentId) =>

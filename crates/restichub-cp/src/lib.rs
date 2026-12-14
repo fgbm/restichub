@@ -7,6 +7,7 @@ pub mod about;
 pub mod agent_list;
 pub mod agent_listener;
 pub mod agent_stream;
+pub mod agent_update;
 pub mod agent_version;
 pub mod agents;
 pub mod alerts;

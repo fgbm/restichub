@@ -590,6 +590,7 @@ struct Upkeep {
     pending: Option<PendingRotation>,
     timer: std::pin::Pin<Box<tokio::time::Sleep>>,
     armed: bool,
+    reported_update: Option<String>,
 }
 
 impl Upkeep {
@@ -607,6 +608,7 @@ impl Upkeep {
             pending: None,
             timer: Box::pin(tokio::time::sleep(Duration::ZERO)),
             armed: false,
+            reported_update: None,
         };
         upkeep.arm_at_due(timeouts);
         upkeep
@@ -732,6 +734,7 @@ async fn handle_control(
             // Only the greeting proves that the control plane accepts the protocol version, so
             // `register` does not report a connection before it (FR-IN-07).
             crate::connection::record_connected(dir, &identity.cp_url);
+            crate::update::report(dir, tx, &mut upkeep.reported_update).await;
             // A control plane that lists the capability acknowledges log chunks, so the agent
             // keeps the log in its spool until the acknowledgement (FR-LG-07). The drain task
             // sends it, so this loop never waits for the log.
@@ -755,6 +758,14 @@ async fn handle_control(
         }
         Some(control_message::Payload::Ping(ping)) => {
             let _ = tx.send(pong(&ping)).await;
+            crate::update::report(dir, tx, &mut upkeep.reported_update).await;
+        }
+        Some(control_message::Payload::AgentUpdate(signed)) => {
+            if let Err(error) =
+                crate::update::accept(dir, identity, keys.ring(), &signed, jobs, tx).await
+            {
+                tracing::warn!(%error, "the agent refused an update");
+            }
         }
         Some(control_message::Payload::SignedJob(signed)) => {
             jobs.handle(signed, keys.ring(), &identity.agent_id, &identity.tenant_id)
@@ -1007,6 +1018,10 @@ async fn send_hello(
             arch: std::env::consts::ARCH.to_owned(),
             capabilities: restichub_proto::AgentCapability::ALL
                 .iter()
+                .filter(|capability| {
+                    **capability != restichub_proto::AgentCapability::AgentUpdateV1
+                        || crate::update::available()
+                })
                 .map(|capability| capability.as_str().to_owned())
                 .collect(),
             restore_roots,

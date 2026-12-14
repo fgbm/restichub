@@ -552,6 +552,14 @@ export const en = {
 	'hosts.commandOnce': 'This command appears one time only',
 	'hosts.tokenCreated': 'The enrollment token is created.',
 	'hosts.tokenNote': 'Its token works once and expires in one hour.',
+	'hosts.updateConflict': 'Cannot start the update. Check the agent version and connection.',
+	'hosts.updateNow': 'Update agent',
+	'hosts.updateConfirm': 'Install version {version} on {host}? The agent service will restart.',
+	'hosts.update.pending': 'Update in progress',
+	'hosts.update.installed': 'Agent updated',
+	'hosts.update.rolled_back': 'Previous version restored',
+	'hosts.update.failed': 'Update failed',
+	'hosts.update.busy': 'Agent busy',
 	'hosts.howToUpdate': 'How to update',
 	'hosts.updateTitle': 'Update the agent on the host',
 	'hosts.updateBody':
@@ -1783,8 +1791,9 @@ export const en = {
 	'scripts.warning.title': 'A host does not accept scripts',
 	'scripts.warning.disabled': 'These hosts did not turn on the trust mode: {hosts}.',
 	'scripts.warning.interpreter': 'These hosts lack the interpreter of a script: {hosts}.',
-	'scripts.warning.howTo':
-		'A host administrator turns the mode on at the host. Run this command as root or Administrator:',
+	'scripts.enable.windows':
+		'To allow server scripts, run this command in PowerShell as an administrator on the Windows host.',
+	'scripts.enable.linux': 'To allow server scripts, run this command on the Linux host with sudo.',
 	'scripts.warning.noHosts':
 		'The control plane checks the host when you bind the profile to a plan.',
 	'settings.group.scripts': 'Scripts',
@@ -1937,8 +1946,6 @@ export const en = {
 	'hosts.serverScripts.insecure': 'Disabled, the setting file is not trusted',
 	'hosts.serverScripts.unknown': 'Unknown',
 	'hosts.serverScripts.interpreters': 'Interpreters',
-	'hosts.serverScripts.enableHint':
-		'To allow scripts from the control plane, run this command at the host as root or Administrator:',
 	'hosts.serverScripts.risk':
 		'The control plane can run any code on this host with the rights of the agent.',
 	'jobDetail.stepLog': 'Log of the step',

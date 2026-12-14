@@ -75,6 +75,7 @@ function agent(id: string, hostname: string, os: string, seenMinutes: number): A
 		certificate_serial: '3a' + id.padStart(14, '0'),
 		protocol_version: '1.1',
 		control_plane_version: '0.1.0',
+		supports_update: false,
 		version_status: 'current',
 		revoked_at: null,
 		server_scripts: hostname === 'db-01' ? 'enabled' : 'disabled',

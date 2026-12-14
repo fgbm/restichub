@@ -104,6 +104,11 @@ impl HostFiles {
         self.closed.send_replace(true);
     }
 
+    pub(crate) fn has_update(&self, os: &str, arch: &str) -> bool {
+        let name = format!("agent-update-{os}-{arch}");
+        self.files.contains_key(&name) && self.files.contains_key(&format!("{name}.sig"))
+    }
+
     async fn serve(&self, name: &str, client: IpAddr) -> Result<Response, ApiError> {
         let (size, body) = match self.files.get(name) {
             None => return Err(ApiError::not_found()),

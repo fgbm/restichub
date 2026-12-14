@@ -240,7 +240,7 @@ The sign-in screen asks for the username and the password only. The account is i
 
 ### UC-AGT-03: Update the agent package in place
 
-- **Actor:** the host administrator.
+- **Actor:** an Admin or the host administrator.
 - **Preconditions:** the host is enrolled and the agent service runs. A newer agent package is available.
 - **Main flow:**
   1. The Admin opens the host page and clicks "How to update" in the section "General".
@@ -250,10 +250,10 @@ The sign-in screen asks for the username and the password only. The account is i
   - The person upgrades by hand: unpack the new agent package in an empty directory and run `restichub-agent install-service` from it. Do not run `register` again.
   - A `restic` file that does not match the pinned hash stops the agent at start. The host stays offline and the service log gives the cause.
   - A job that the agent already ran does not run again after the start. The agent journal holds the job.
-- **Requirements:** FR-IN-07, FR-IN-08, FR-IN-10, FR-HK-01.
-- **Acceptance criteria:** AC-IN-01, AC-IN-09, AC-HK-02.
-- **Note:** a person on the host starts the update. The automatic self-update (FR-AG-13) is planned for 1.0.
-- **Status:** Ready on the stage.
+- **Requirements:** FR-AG-13, FR-IN-07, FR-IN-08, FR-IN-10, FR-HK-01.
+- **Acceptance criteria:** AC-AG-16, AC-IN-01, AC-IN-09, AC-HK-02.
+- **Remote update:** For an online agent with update support, an Admin selects "Update agent" and confirms the version. Check the version after the service connects again. Check the request and the result in the audit log (AC-AG-16).
+- **Status:** Check the remote update on the stage.
 
 ### UC-AGT-04: Set the parameter values of a host
 
@@ -673,7 +673,7 @@ The sign-in screen asks for the username and the password only. The account is i
 | UC-USR-03 | FR-TN-02, FR-AU-04 | AC-AU-08, AC-AU-09 | Ready on the stage |
 | UC-AGT-01 | FR-ID-01, FR-ID-02, FR-ID-05, FR-IN-01, FR-IN-07, FR-IN-08, FR-IN-09, FR-IN-10, FR-IN-11 | AC-ID-01, AC-ID-05, AC-IN-02, AC-IN-03, AC-IN-04, AC-IN-07, AC-IN-08, AC-IN-11 | Ready on the stage |
 | UC-AGT-02 | FR-ID-04 | AC-ID-04 | Ready on the stage |
-| UC-AGT-03 | FR-IN-07, FR-IN-08, FR-IN-10, FR-HK-01 | AC-IN-01, AC-IN-09, AC-HK-02 | Ready on the stage |
+| UC-AGT-03 | FR-AG-13, FR-IN-07, FR-IN-08, FR-IN-10, FR-HK-01 | AC-AG-16, AC-IN-01, AC-IN-09, AC-HK-02 | Check the remote update on the stage |
 | UC-AGT-04 | FR-PF-10, FR-PF-11, FR-PF-12 | AC-PF-07, AC-PF-10 | Blocked by #283 |
 | UC-RP-01 | FR-RP-03, FR-RP-05 | AC-RP-02 | Ready on the stage |
 | UC-RP-02 | FR-RP-01, FR-RP-02 | AC-RP-01 | Ready on the stage |

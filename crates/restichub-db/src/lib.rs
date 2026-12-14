@@ -14,6 +14,7 @@ use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 
 pub mod agent_search;
+pub mod agent_update;
 pub mod agents;
 pub mod alerts;
 pub mod api_tokens;

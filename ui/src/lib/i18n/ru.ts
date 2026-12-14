@@ -558,6 +558,15 @@ export const ru: Record<MessageKey, string> = {
 	'hosts.commandOnce': 'Команда показывается один раз',
 	'hosts.tokenCreated': 'Токен регистрации создан.',
 	'hosts.tokenNote': 'Токен в ней действует один раз и истекает через час.',
+	'hosts.updateConflict': 'Не удалось запустить обновление. Проверьте версию и подключение агента.',
+	'hosts.updateNow': 'Обновить агент',
+	'hosts.updateConfirm':
+		'Установить версию {version} на хосте {host}? Служба агента перезапустится.',
+	'hosts.update.pending': 'Идёт обновление',
+	'hosts.update.installed': 'Агент обновлён',
+	'hosts.update.rolled_back': 'Восстановлена предыдущая версия',
+	'hosts.update.failed': 'Ошибка обновления',
+	'hosts.update.busy': 'Агент занят',
 	'hosts.howToUpdate': 'Как обновить',
 	'hosts.updateTitle': 'Обновите агент на хосте',
 	'hosts.updateBody':
@@ -1788,8 +1797,10 @@ export const ru: Record<MessageKey, string> = {
 	'scripts.warning.title': 'Хост не принимает скрипты',
 	'scripts.warning.disabled': 'Эти хосты не включили режим доверия: {hosts}.',
 	'scripts.warning.interpreter': 'На этих хостах нет интерпретатора для скрипта: {hosts}.',
-	'scripts.warning.howTo':
-		'Администратор хоста включает режим на самом хосте. Выполните эту команду от имени root или администратора:',
+	'scripts.enable.windows':
+		'Чтобы разрешить скрипты сервера, выполните команду на хосте Windows в PowerShell от имени администратора.',
+	'scripts.enable.linux':
+		'Чтобы разрешить скрипты сервера, выполните команду на хосте Linux через sudo.',
 	'scripts.warning.noHosts':
 		'Сервер управления проверяет хост, когда вы привязываете профиль к плану.',
 	'settings.group.scripts': 'Скрипты',
@@ -1945,8 +1956,6 @@ export const ru: Record<MessageKey, string> = {
 	'hosts.serverScripts.insecure': 'Выключены, файл настройки не защищён',
 	'hosts.serverScripts.unknown': 'Неизвестно',
 	'hosts.serverScripts.interpreters': 'Интерпретаторы',
-	'hosts.serverScripts.enableHint':
-		'Чтобы разрешить скрипты с сервера управления, выполните на хосте эту команду от имени root или администратора:',
 	'hosts.serverScripts.risk':
 		'Сервер управления может выполнить на этом хосте любой код с правами агента.',
 	'jobDetail.stepLog': 'Журнал шага',

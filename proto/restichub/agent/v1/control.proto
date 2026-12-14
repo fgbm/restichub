@@ -41,6 +41,7 @@ message ControlMessage {
     // LogAck confirms stored log chunks, so the agent may delete them from its
     // spool (FR-LG-07).
     LogAck log_ack = 9;
+    SignedAgentUpdate agent_update = 10;
   }
 }
 
@@ -70,10 +71,38 @@ message AgentMessage {
     // CertificateInstalled confirms that the agent stored a rotated
     // certificate (FR-ID-03, ADR-0026).
     CertificateInstalled certificate_installed = 11;
+    AgentUpdateResult update_result = 12;
   }
 }
 
 // ServerHello agrees the protocol version and the capabilities (FR-PR-09).
+message SignedAgentUpdate {
+  bytes request = 1;
+  bytes signature = 2;
+  string signer_key_id = 3;
+}
+
+message AgentUpdateRequest {
+  string tenant_id = 1;
+  string agent_id = 2;
+  string request_id = 3;
+  string version = 4;
+  int64 issued_at_ms = 5;
+}
+
+message AgentUpdateResult {
+  string request_id = 1;
+  AgentUpdateOutcome outcome = 2;
+}
+
+enum AgentUpdateOutcome {
+  AGENT_UPDATE_OUTCOME_UNSPECIFIED = 0;
+  AGENT_UPDATE_OUTCOME_INSTALLED = 1;
+  AGENT_UPDATE_OUTCOME_ROLLED_BACK = 2;
+  AGENT_UPDATE_OUTCOME_FAILED = 3;
+  AGENT_UPDATE_OUTCOME_BUSY = 4;
+}
+
 message ServerHello {
   // Major version of the control plane protocol.
   uint32 protocol_version_major = 1;
