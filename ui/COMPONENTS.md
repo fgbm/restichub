@@ -23,6 +23,8 @@ The header puts the context and the actions at the right end of the title row, i
 
 The top bar (`AppShell`) shows the section levels from the navigation, then the levels of the page. Each level above the current page is a link. The section level links to the list with its last query string, so the list opens with the same filters and the same page. Do not add a back link to the page body. The lint rule `ui/no-back-link` reports a back link.
 
+The tabs of the top bar do not scroll. If the window has no room for all the tabs, the extra tabs go to the menu "More" at the end of the row. The current tab always stays in the row. The other tabs that stay are the first ones, in their usual sequence.
+
 `PageMeta` declares only the title and the breadcrumb levels, for a page that draws its own header.
 
 ## RecordPage
@@ -58,7 +60,7 @@ The save bar is a strip below the sections column. It is at the bottom edge of t
 
 `SettingsLayout` (`$lib/components/SettingsLayout.svelte`) is the frame of the settings section: the subnav of the section at the left and the pages of the section in a column at the right. The route layout `src/routes/(app)/settings/+layout.svelte` is its only place. The lint rule `no-restricted-imports` reports an import of the component in another file, because a page of the section that wraps itself shows a second subnav (UI principles 1.8).
 
-- The subnav is 200 px wide and it is sticky. At a window of at most 900 px wide it is one row that scrolls sideways, with the look of the tabs of the top bar, and it starts at the current entry. The row shows a focused entry in full.
+- The subnav is 200 px wide and it is sticky. At a window of at most 900 px wide, one menu button above the page holds the subnav. The button shows the group and the name of the current entry. The menu shows all the entries under the headings of their groups and marks the current entry.
 - A role without settings screens gets no subnav, and the page uses the full width.
 - The subnav link of the list is `aria-current="page"` on the list and `aria-current="true"` on a record page below it, because the breadcrumb holds the current page there.
 - The content column is a container named `settings-column`. A record page of the section stacks its side panel above the sections when this column is at most 900 px wide, also in a wide window, because the column is narrower than the window.

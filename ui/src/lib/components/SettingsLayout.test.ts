@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import { createRawSnippet, type Snippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import SettingsLayout from './SettingsLayout.svelte';
@@ -61,6 +61,17 @@ describe('SettingsLayout', () => {
 			'aria-current',
 			'page'
 		);
+	});
+
+	it('names_the_current_section_and_its_group_on_the_menu_button_of_a_narrow_window', () => {
+		state.role = 'admin';
+		state.pathname = '/settings/scripts/jobs/tpl_01';
+		render(SettingsLayout, { props: { children: html('<p>Body</p>') } });
+
+		const nav = screen.getByRole('navigation', { name: 'Settings sections' });
+		const button = within(nav).getByRole('button');
+		expect(button).toHaveTextContent('Scripts /');
+		expect(button).toHaveTextContent('Job templates');
 	});
 
 	it('shows_no_subnav_and_one_column_for_an_operator', () => {

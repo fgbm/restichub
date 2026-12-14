@@ -9,7 +9,7 @@ async function openAbout(page: Page): Promise<void> {
 	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();
 	// The mock build keeps the session in memory, so the screen opens from the account menu.
-	await page.locator('.rh-menu__trigger').click();
+	await page.locator('header .rh-menu__trigger').click();
 	await page.getByRole('menuitem', { name: 'About ResticHub' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'About ResticHub' })).toBeVisible();
 }
