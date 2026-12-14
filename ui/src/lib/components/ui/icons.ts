@@ -723,6 +723,11 @@ export const icons = {
 		['path', { d: 'M20 10h-6V4' }],
 		['path', { d: 'm3 21 7-7' }],
 		['path', { d: 'M4 14h6v6' }]
+	],
+	'circle-arrow-up': [
+		['circle', { cx: '12', cy: '12', r: '10' }],
+		['path', { d: 'm16 12-4-4-4 4' }],
+		['path', { d: 'M12 16V8' }]
 	]
 } satisfies Record<string, IconShape[]>;
 

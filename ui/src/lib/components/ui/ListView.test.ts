@@ -70,6 +70,66 @@ describe('ListView', () => {
 		expect(screen.queryByRole('link')).toBeNull();
 	});
 
+	it('opens the record from a click on the item, but not from a selection or a control', async () => {
+		const copy = action('Copy');
+		render(ListView<Item>, {
+			props: {
+				...base,
+				items: items(1),
+				href: (item: Item) => `/hosts/${item.id}`,
+				meta: () => ['Linux'],
+				actions: () => [copy]
+			}
+		});
+		const follow = vi.fn((event: Event) => event.preventDefault());
+		screen.getByRole('link', { name: 'item-0' }).addEventListener('click', follow);
+		const field = screen.getByText('Linux');
+
+		await userEvent.click(field);
+		expect(follow).toHaveBeenCalledTimes(1);
+
+		window.getSelection()?.selectAllChildren(field);
+		field.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		window.getSelection()?.removeAllRanges();
+		expect(follow).toHaveBeenCalledTimes(1);
+
+		await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+		expect(copy.onSelect).toHaveBeenCalledTimes(1);
+		expect(follow).toHaveBeenCalledTimes(1);
+	});
+
+	it('opens a new tab from a Ctrl-click or a middle click on the item', () => {
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		render(ListView<Item>, {
+			props: {
+				...base,
+				items: items(1),
+				href: (item: Item) => `/hosts/${item.id}`,
+				meta: () => ['Linux']
+			}
+		});
+		const field = screen.getByText('Linux');
+
+		field.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+		field.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+
+		expect(open).toHaveBeenCalledTimes(2);
+		expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/hosts\/i0$/), '_blank', 'noopener');
+		open.mockRestore();
+	});
+
+	it('opens the side panel from a click on the item', async () => {
+		const onOpen = vi.fn();
+		render(ListView<Item>, { props: { ...base, items: items(1), onOpen, meta: () => ['Linux'] } });
+		await userEvent.click(screen.getByText('Linux'));
+		expect(onOpen).toHaveBeenCalledTimes(1);
+	});
+
+	it('leaves an item without a record page or a side panel inert', () => {
+		const { container } = render(ListView<Item>, { props: { ...base, items: items(1) } });
+		expect(container.querySelector('li.item')).not.toHaveClass('item--opens');
+	});
+
 	it('shows one or two actions as icon buttons and three or more as one … button', () => {
 		const { container } = render(ListView<Item>, {
 			props: {
@@ -194,6 +254,16 @@ describe('ListView', () => {
 			'daily',
 			'· a1b2c3d4'
 		]);
+	});
+
+	it('colors only a chip with the warning tone', () => {
+		const meta = (): ListMeta[] => [
+			{ text: 'Scripts refused', icon: 'alert', tone: 'warning' },
+			{ text: 'Server scripts', icon: 'terminal' }
+		];
+		render(ListView<Item>, { props: { ...base, items: items(1), meta } });
+		expect(screen.getByText('Scripts refused')).toHaveClass('item__chip--warning');
+		expect(screen.getByText('Server scripts')).not.toHaveClass('item__chip--warning');
 	});
 
 	it('puts a heading before the first item of each group', () => {
