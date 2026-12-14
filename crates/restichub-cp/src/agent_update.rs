@@ -66,11 +66,10 @@ pub async fn update_agent(
     let now = state.auth().clock.now();
     let request = Uuid::now_v7();
     let tenant = context.tenant_id;
-    let keys = state
-        .job_signing()
-        .ok_or_else(ApiError::service_unavailable)?
-        .key_set(state.db())
-        .await?;
+    let keys = match state.job_signing() {
+        Some(signing) => Some(signing.key_set(state.db()).await?),
+        None => None,
+    };
     let mut tx = state.db().begin_tenant(tenant).await?;
     let agent = agents::get_for_update(&mut tx, id)
         .await?
@@ -85,6 +84,7 @@ pub async fn update_agent(
     {
         return Err(ApiError::conflict());
     }
+    let keys = keys.ok_or_else(ApiError::service_unavailable)?;
     let signed = keys.sign_update(&AgentUpdateRequest {
         request_id: request.to_string(),
         tenant_id: tenant.to_string(),

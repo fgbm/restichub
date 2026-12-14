@@ -135,7 +135,8 @@ async fn fr_pr_09_the_hello_stores_the_capabilities() {
             "job-limits-v1".to_owned(),
             "scripts-v1".to_owned(),
             "script-masked-value".to_owned(),
-            "log-ack-v1".to_owned()
+            "log-ack-v1".to_owned(),
+            "agent-update-v1".to_owned(),
         ]
     );
     env.db.cleanup().await;
