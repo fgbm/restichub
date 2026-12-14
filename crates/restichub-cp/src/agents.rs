@@ -1,6 +1,6 @@
 //! The agent registry endpoints (ADR-0026, FR-ID-04, FR-TN-01, FR-TN-03).
 //!
-//! An Admin lists, reads, renames and revokes the agents of its tenant. A Viewer reads. The
+//! An Admin lists, reads, renames, relabels and revokes the agents of its tenant. A Viewer reads. The
 //! platform tenant gets HTTP 403 (the endpoints are tenant-only). An agent of another tenant gives
 //! HTTP 404 (AC-TN-01).
 //!
@@ -201,8 +201,12 @@ impl AgentView {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RenameAgentRequest {
-    pub hostname: String,
+pub struct EditAgentRequest {
+    /// Unchanged when absent.
+    pub hostname: Option<String>,
+    /// Replaces the whole set; unchanged when absent. Each item holds 1 to 63 characters from
+    /// `a-z`, `0-9` and `-`. Duplicates are removed.
+    pub labels: Option<Vec<String>>,
 }
 
 /// Reads one agent of the tenant.
@@ -237,41 +241,65 @@ pub async fn get_agent(
     }
 }
 
-/// Renames an agent of the tenant.
+/// Changes the name or the labels of an agent of the tenant (FR-ID-12).
 #[utoipa::path(
     patch,
     path = "/api/v1/agents/{id}",
     security(("cookie" = []), ("bearer" = [])),
     params(("id" = String, Path, description = "The identifier of the agent.")),
-    request_body = RenameAgentRequest,
+    request_body = EditAgentRequest,
     responses(
-        (status = 200, description = "The renamed agent.", body = AgentView),
+        (status = 200, description = "The changed agent.", body = AgentView),
         (status = 400, description = "A field is not valid.", body = crate::error::ProblemBody),
         crate::error::ProtectedResponses,
         (status = 404, description = "The agent is not found.", body = crate::error::ProblemBody)
     )
 )]
-pub async fn rename_agent(
+pub async fn edit_agent(
     State(state): State<AppState>,
     context: RequestContext,
     ApiPath(id): ApiPath<String>,
-    ApiJson(body): ApiJson<RenameAgentRequest>,
+    ApiJson(body): ApiJson<EditAgentRequest>,
 ) -> Result<Json<AgentView>, ApiError> {
     context.authorize(Operation::AgentsWrite)?;
     let agent_id = parse_agent_id(&id)?;
-    let hostname = crate::validation::validate_display_name("hostname", &body.hostname)?;
+    let hostname = body
+        .hostname
+        .as_deref()
+        .map(|value| crate::validation::validate_display_name("hostname", value))
+        .transpose()?;
+    let labels = body
+        .labels
+        .as_deref()
+        .map(|values| crate::validation::validate_labels("labels", values))
+        .transpose()?;
     let agent = context
         .tenant_tx(&state, async |tx| {
             let Some(current) = repo::get(tx, agent_id).await? else {
                 return Ok(None);
             };
-            if current.hostname != hostname {
-                repo::rename(tx, agent_id, &hostname).await?;
+            let mut old = serde_json::Map::new();
+            let mut new = serde_json::Map::new();
+            if let Some(hostname) = hostname.as_deref()
+                && current.hostname != hostname
+            {
+                repo::rename(tx, agent_id, hostname).await?;
+                old.insert("hostname".into(), current.hostname.clone().into());
+                new.insert("hostname".into(), hostname.into());
+            }
+            if let Some(labels) = labels.as_deref()
+                && current.labels != labels
+            {
+                repo::set_labels(tx, agent_id, labels).await?;
+                old.insert("labels".into(), current.labels.clone().into());
+                new.insert("labels".into(), labels.into());
+            }
+            if !new.is_empty() {
                 let mut event =
                     context.audit_event(AuditAction::AgentUpdate, "agent", agent_id.as_uuid());
                 event.diff = Some(diff(
-                    Some(&serde_json::json!({"hostname": current.hostname})),
-                    Some(&serde_json::json!({"hostname": hostname})),
+                    Some(&serde_json::Value::Object(old)),
+                    Some(&serde_json::Value::Object(new)),
                     &[],
                 ));
                 restichub_db::audit::insert(tx, &event).await?;

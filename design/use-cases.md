@@ -221,9 +221,9 @@ The sign-in screen asks for the username and the password only. The account is i
   - The person installs by hand: the part "Install by hand" of the dialog gives the agent package and the `register` command. A script can use `--token-file` or `--token-stdin`.
   - A used, an expired or a revoked token is refused with a clear error. The Admin can click "Cancel" on a pending registration to revoke its token.
   - The 11th enrollment request from one address in one minute gives HTTP 429.
-  - The Admin can click "Rename" in the menu "…" of a host to change its name.
-- **Requirements:** FR-ID-01, FR-ID-02, FR-ID-05, FR-IN-01, FR-IN-07, FR-IN-08, FR-IN-09, FR-IN-10, FR-IN-11.
-- **Acceptance criteria:** AC-ID-01, AC-ID-05, AC-IN-02, AC-IN-03, AC-IN-04, AC-IN-07, AC-IN-08, AC-IN-11.
+  - The Admin can click "Edit" in the menu "…" of a host to change its name and its labels.
+- **Requirements:** FR-ID-01, FR-ID-02, FR-ID-05, FR-ID-12, FR-IN-01, FR-IN-07, FR-IN-08, FR-IN-09, FR-IN-10, FR-IN-11.
+- **Acceptance criteria:** AC-ID-01, AC-ID-05, AC-ID-12, AC-IN-02, AC-IN-03, AC-IN-04, AC-IN-07, AC-IN-08, AC-IN-11.
 - **Status:** Ready on the stage. The epic #1 stays open for the other protocol work.
 
 ### UC-AGT-02: Revoke an agent

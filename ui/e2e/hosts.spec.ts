@@ -63,7 +63,7 @@ test('a created registration appears pending and a cancel removes it', async ({ 
 	await expect(page.getByText('Pending registrations')).toBeHidden();
 });
 
-test('an Admin renames a host', async ({ page }) => {
+test('ac_id_12 an Admin edits the name and the labels of a host', async ({ page }) => {
 	await page.addInitScript(() => localStorage.setItem('restichub.mock.agents', 'sample'));
 	await signIn(page);
 	await page
@@ -73,13 +73,17 @@ test('an Admin renames a host', async ({ page }) => {
 	await page.getByText('win-fs01', { exact: true }).waitFor();
 
 	await page.getByRole('button', { name: 'More actions for win-fs01', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Rename' }).click();
+	await page.getByRole('menuitem', { name: 'Edit' }).click();
 
-	const dialog = page.getByRole('dialog', { name: 'Rename the host' });
-	await dialog.locator('#host-rename').fill('win-fs01-renamed');
-	await dialog.getByRole('button', { name: 'Rename' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Edit the host' });
+	await dialog.locator('#host-name').fill('win-fs01-renamed');
+	await dialog.getByRole('button', { name: 'Remove prod' }).click();
+	await dialog.getByRole('button', { name: 'Remove files' }).click();
+	await dialog.locator('#host-edit-labels').fill('backup-test ');
+	await dialog.getByRole('button', { name: 'Save' }).click();
 
 	await expect(page.getByText('win-fs01-renamed', { exact: true })).toBeVisible();
+	await expect(page.getByText('backup-test', { exact: true })).toBeVisible();
 });
 
 test('the hosts list fits 1440 px without a horizontal scroll (FR-ID-11)', async ({ page }) => {
@@ -122,10 +126,10 @@ test('a host page shows the host and its dangerous actions open small dialogs', 
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dialog).toBeHidden();
 
-	await page.getByRole('button', { name: 'Rename' }).click();
-	const rename = page.getByRole('dialog', { name: 'Rename the host' });
-	await rename.locator('#host-rename').fill('srv-db-02');
-	await rename.getByRole('button', { name: 'Rename' }).click();
+	await page.getByRole('button', { name: 'Edit' }).click();
+	const edit = page.getByRole('dialog', { name: 'Edit the host' });
+	await edit.locator('#host-name').fill('srv-db-02');
+	await edit.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'srv-db-02' })).toBeVisible();
 });
 

@@ -45,6 +45,7 @@ import type {
 	CreateApiTokenRequest,
 	CreateChannelRequest,
 	Dashboard,
+	EditAgentRequest,
 	CreateEnrollmentTokenRequest,
 	CreateJobTemplateRequest,
 	CreatePlatformUserRequest,
@@ -1546,10 +1547,11 @@ export class MockApiService {
 		});
 	}
 
-	async renameAgent(id: string, hostname: string): Promise<Agent> {
+	async editAgent(id: string, changes: EditAgentRequest): Promise<Agent> {
 		const agent = this.agents.find((item) => item.id === id);
 		if (!agent) throw new Error('not found');
-		agent.hostname = hostname;
+		if (changes.hostname != null) agent.hostname = changes.hostname;
+		if (changes.labels != null) agent.labels = [...new Set(changes.labels)];
 		return agent;
 	}
 
