@@ -109,7 +109,7 @@ export interface AgentQuery {
 	facets?: boolean;
 }
 
-export type RenameAgentRequest = components['schemas']['RenameAgentRequest'];
+export type EditAgentRequest = components['schemas']['EditAgentRequest'];
 
 export type ReplaceAgentResponse = components['schemas']['ReplaceAgentResponse'];
 

@@ -429,7 +429,7 @@ pub const ROUTES: &[Route] = &[
         path: "/api/v1/agents/{id}",
         access: Access::Protected(Operation::AgentsWrite),
         handler: || {
-            routes!(crate::agents::rename_agent)
+            routes!(crate::agents::edit_agent)
                 .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
         },
     },

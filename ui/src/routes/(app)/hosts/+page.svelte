@@ -29,6 +29,7 @@
 	import { queryFilters } from '#lib/stores/query-filters.svelte.ts';
 	import { t, tErrorCode } from '#lib/i18n/index.ts';
 	import { formatCount } from '#lib/format.ts';
+	import { MAX_LABEL, labelProblem } from '#lib/host-labels.ts';
 	import { ago, inFuture } from '#lib/list-format.ts';
 	import { ENTITY_ICONS, hostState, iconOf, pillOf } from '#lib/vocabulary.ts';
 	import { PAGE_SIZES, lastPageIfPast, pageNumber, pageSizeOf } from '#lib/list-page.ts';
@@ -330,10 +331,10 @@
 		if (!canWrite || agent.status !== 'active') return [];
 		return [
 			{
-				id: 'rename',
-				label: t('hosts.rename'),
+				id: 'edit',
+				label: t('hosts.edit'),
 				icon: 'tag',
-				onSelect: () => hostActions.openRename(agent)
+				onSelect: () => hostActions.openEdit(agent)
 			},
 			{
 				id: 'reregister',
@@ -456,12 +457,6 @@
 		void load();
 		return off;
 	});
-
-	// The server takes a label of 1 to 63 characters from a-z, 0-9 and the hyphen.
-	const MAX_LABEL = 63;
-	function checkLabel(label: string): string | null {
-		return /^[a-z0-9-]+$/.test(label) ? null : t('hosts.labelInvalid');
-	}
 
 	function openAdd(): void {
 		labels = [];
@@ -660,7 +655,7 @@
 				placeholder={t('hosts.labelsPlaceholder')}
 				mono
 				maxLength={MAX_LABEL}
-				check={checkLabel}
+				check={labelProblem}
 			/>
 		{/if}
 		{#snippet footer()}

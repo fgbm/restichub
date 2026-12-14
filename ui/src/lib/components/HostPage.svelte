@@ -648,8 +648,8 @@
 	{/snippet}
 	{#snippet actions()}
 		{#if canWrite && active && agent}
-			<Button size="sm" icon="tag" onclick={() => hostActions.openRename(agent!)}>
-				{t('hosts.rename')}
+			<Button size="sm" icon="tag" onclick={() => hostActions.openEdit(agent!)}>
+				{t('hosts.edit')}
 			</Button>
 		{/if}
 	{/snippet}

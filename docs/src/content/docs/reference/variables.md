@@ -19,7 +19,7 @@ The expansion runs one time. A substituted value is not expanded again.
 | `hostname` | The host name of the agent. | `db-01.example.com` |
 | `os` | The operating system of the agent. | `linux`, `windows` or `macos` |
 | `agent.name` | The name of the agent in ResticHub. | `db-01` |
-| `agent.label.<key>` | The value of the agent label `<key>`. The enrollment sets the label. | `{{agent.label.env}}` gives `prod` |
+| `agent.label.<key>` | The value of the agent label `<key>`. The enrollment sets the label. An Admin can change it on the host page. | `{{agent.label.env}}` gives `prod` |
 | `date` | The date of the run, in the format `%Y-%m-%d`. | `2026-10-14` |
 | `date:<format>` | The date of the run in your format. | `{{date:%Y%m%d}}` gives `20261014` |
 

@@ -73,7 +73,7 @@ import type {
 	Profile,
 	ProfileImportResponse,
 	ProfileResponse,
-	RenameAgentRequest,
+	EditAgentRequest,
 	Repository,
 	RestoreRequest,
 	RepositoryListResponse,
@@ -141,7 +141,7 @@ export interface ApiService {
 	/** One filtered, sorted page of the hosts, with the total (FR-UI-01). */
 	searchAgents(query: AgentQuery): Promise<AgentListResponse>;
 	getAgent(id: string): Promise<Agent>;
-	renameAgent(id: string, hostname: string): Promise<Agent>;
+	editAgent(id: string, changes: EditAgentRequest): Promise<Agent>;
 	updateAgent(id: string, version: string): Promise<void>;
 	revokeAgent(id: string): Promise<void>;
 	/** A token bound to the host: the enrollment keeps the identifier and the plans (FR-ID-01). */
@@ -352,8 +352,7 @@ const httpService: ApiService = {
 			query: { ...query, facets: query.facets ? 'true' : undefined }
 		}),
 	getAgent: (id) => api.get<Agent>(endpoints.agents.byId(id)),
-	renameAgent: (id, hostname) =>
-		api.patch<Agent>(endpoints.agents.byId(id), { hostname } satisfies RenameAgentRequest),
+	editAgent: (id, changes) => api.patch<Agent>(endpoints.agents.byId(id), changes),
 	updateAgent: (id, version) => api.post<void>(endpoints.agents.update(id), { version }),
 	revokeAgent: (id) => api.post<void>(endpoints.agents.revoke(id)),
 	reenrollAgent: (id) => api.post<EnrollmentTokenCreated>(endpoints.agents.reenroll(id), {}),

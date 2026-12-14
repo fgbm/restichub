@@ -656,6 +656,23 @@ pub async fn rename(tx: &mut TenantTx<'_>, id: AgentId, hostname: &str) -> Resul
     Ok(result.rows_affected() == 1)
 }
 
+/// Replaces the labels of an agent of the tenant (FR-ID-12).
+///
+/// `true` when the row changed.
+pub async fn set_labels(
+    tx: &mut TenantTx<'_>,
+    id: AgentId,
+    labels: &[String],
+) -> Result<bool, DbError> {
+    let result = sqlx::query("UPDATE agents SET labels = $2 WHERE id = $1 AND labels <> $2")
+        .bind(id)
+        .bind(labels)
+        .execute(tx.as_conn())
+        .await
+        .map_err(DbError::Query)?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// Revokes an agent of the tenant (FR-ID-04).
 ///
 /// Sets the status to `revoked`, the time and the actor. `true` when the agent changed. A second

@@ -290,6 +290,21 @@ pub fn validate_label(field: &'static str, value: &str) -> Result<String, Valida
     Ok(value.to_owned())
 }
 
+/// Validates each label of a list and drops the duplicates, keeping the order.
+pub fn validate_labels(
+    field: &'static str,
+    values: &[String],
+) -> Result<Vec<String>, ValidationError> {
+    let mut labels = Vec::new();
+    for value in values {
+        let label = validate_label(field, value)?;
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    Ok(labels)
+}
+
 pub fn validate_expiry(
     field: &'static str,
     expires_at: OffsetDateTime,

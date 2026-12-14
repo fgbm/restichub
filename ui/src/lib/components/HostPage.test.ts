@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 	listJobs: vi.fn(),
 	listPlans: vi.fn(),
 	listAlerts: vi.fn(),
-	renameAgent: vi.fn(),
+	editAgent: vi.fn(),
 	updateAgent: vi.fn(),
 	getAgentParameters: vi.fn(),
 	replaceAgentParameters: vi.fn(),
@@ -64,7 +64,7 @@ vi.mock('#lib/api/index.ts', async (importOriginal) => {
 			listJobs: mocks.listJobs,
 			listPlans: mocks.listPlans,
 			listAlerts: mocks.listAlerts,
-			renameAgent: mocks.renameAgent,
+			editAgent: mocks.editAgent,
 			updateAgent: mocks.updateAgent,
 			getAgentParameters: mocks.getAgentParameters,
 			replaceAgentParameters: mocks.replaceAgentParameters,
@@ -263,20 +263,26 @@ describe('the host page', () => {
 		expect(await screen.findByRole('dialog', { name: 'Replace the old record?' })).toBeVisible();
 	});
 
-	it('renames the host in a small dialog and reads the host again', async () => {
+	it('ac_id_12 edits the host in a small dialog and reads the host again', async () => {
 		const user = userEvent.setup();
-		mocks.renameAgent.mockResolvedValue(agent({ hostname: 'srv-db-02' }));
+		mocks.editAgent.mockResolvedValue(agent({ hostname: 'srv-db-02' }));
 		render(HostPage, { hostId: 'a_01' });
 
 		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
-		await user.click(screen.getByRole('button', { name: 'Rename' }));
-		const dialog = await screen.findByRole('dialog', { name: 'Rename the host' });
+		await user.click(screen.getByRole('button', { name: 'Edit' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Edit the host' });
 		const field = within(dialog).getByLabelText(/Host name/);
 		await user.clear(field);
 		await user.type(field, 'srv-db-02');
-		await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Remove db' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-		await waitFor(() => expect(mocks.renameAgent).toHaveBeenCalledWith('a_01', 'srv-db-02'));
+		await waitFor(() =>
+			expect(mocks.editAgent).toHaveBeenCalledWith('a_01', {
+				hostname: 'srv-db-02',
+				labels: ['prod']
+			})
+		);
 		await waitFor(() => expect(mocks.getAgent.mock.calls.length).toBeGreaterThan(1));
 	});
 
@@ -362,7 +368,7 @@ describe('the host page', () => {
 		render(HostPage, { hostId: 'a_01' });
 
 		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
-		expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
 		expect(screen.queryByText('Dangerous actions')).not.toBeInTheDocument();
 	});
 
@@ -373,7 +379,7 @@ describe('the host page', () => {
 		expect(
 			await screen.findByText('This host is revoked. It does not connect any more.')
 		).toBeVisible();
-		expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
 	});
 
 	it('shows the connection of a host from the agent view, not from the dashboard', async () => {

@@ -74,8 +74,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Renames an agent of the tenant. */
-        patch: operations["rename_agent"];
+        /** Changes the name or the labels of an agent of the tenant (FR-ID-12). */
+        patch: operations["edit_agent"];
         trace?: never;
     };
     "/api/v1/agents/{id}/parameters": {
@@ -2455,6 +2455,15 @@ export interface components {
             is_older: boolean;
             last_seen_at?: string | null;
         };
+        EditAgentRequest: {
+            /** @description Unchanged when absent. */
+            hostname?: string | null;
+            /**
+             * @description Replaces the whole set; unchanged when absent. Each item holds 1 to 63 characters from
+             *     `a-z`, `0-9` and `-`. Duplicates are removed.
+             */
+            labels?: string[] | null;
+        };
         EnrollRequest: {
             agent_version: string;
             arch: string;
@@ -3456,9 +3465,6 @@ export interface components {
              */
             ttl_seconds?: number | null;
         };
-        RenameAgentRequest: {
-            hostname: string;
-        };
         ReplaceAgentRequest: {
             /** @description The identifier of the old record. It must be the possible duplicate of this host. */
             old_agent_id: string;
@@ -4347,7 +4353,7 @@ export interface operations {
             };
         };
     };
-    rename_agent: {
+    edit_agent: {
         parameters: {
             query?: never;
             header?: never;
@@ -4359,11 +4365,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RenameAgentRequest"];
+                "application/json": components["schemas"]["EditAgentRequest"];
             };
         };
         responses: {
-            /** @description The renamed agent. */
+            /** @description The changed agent. */
             200: {
                 headers: {
                     [name: string]: unknown;

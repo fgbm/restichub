@@ -1,5 +1,5 @@
 /*
- * The Hosts screen lists the pending registrations and renames a host (FR-ID-01, ADR-0026).
+ * The Hosts screen lists the pending registrations and edits a host (FR-ID-01, FR-ID-12, ADR-0026).
  *
  * The test replaces the session store, the toast store and the service, so it renders the
  * screen alone. The pending list keeps only a token that can still enroll a host, and only
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 	getEnrollmentToken: vi.fn(),
 	createEnrollmentToken: vi.fn(),
 	revokeEnrollmentToken: vi.fn(),
-	renameAgent: vi.fn(),
+	editAgent: vi.fn(),
 	reenrollAgent: vi.fn(),
 	replaceAgent: vi.fn(),
 	searchAgents: vi.fn(),
@@ -80,7 +80,7 @@ vi.mock('#lib/api/index.ts', async (importOriginal) => {
 			getEnrollmentToken: mocks.getEnrollmentToken,
 			createEnrollmentToken: mocks.createEnrollmentToken,
 			revokeEnrollmentToken: mocks.revokeEnrollmentToken,
-			renameAgent: mocks.renameAgent,
+			editAgent: mocks.editAgent,
 			reenrollAgent: mocks.reenrollAgent,
 			replaceAgent: mocks.replaceAgent,
 			searchAgents: mocks.searchAgents,
@@ -328,34 +328,47 @@ describe('the Hosts screen', () => {
 		).not.toBeInTheDocument();
 	});
 
-	it('renames a host and refuses an empty name', async () => {
+	it('ac_id_12 edits the name and the labels of a host and refuses an empty name', async () => {
 		const user = userEvent.setup();
-		mocks.hostRows.mockResolvedValue([agent()]);
-		mocks.renameAgent.mockResolvedValue(agent({ hostname: 'new-name' }));
+		mocks.hostRows.mockResolvedValue([agent({ labels: ['office'] })]);
+		mocks.editAgent.mockResolvedValue(agent({ hostname: 'new-name' }));
 		render(Hosts);
 
 		await screen.findByText('win-fs01');
 		await user.click(screen.getByRole('button', { name: 'More actions for win-fs01' }));
 		// The menu content of bits-ui is `visibility: hidden` in jsdom, so a role query cannot see
 		// the item. The text query ignores the visibility, as the component test does.
-		await user.click(await screen.findByText('Rename'));
+		await user.click(await screen.findByText('Edit'));
 
-		const dialog = await screen.findByRole('dialog');
-		const input = document.querySelector<HTMLInputElement>('#host-rename') as HTMLInputElement;
+		const dialog = await screen.findByRole('dialog', { name: 'Edit the host' });
+		const input = document.querySelector<HTMLInputElement>('#host-name') as HTMLInputElement;
 		expect(input.value).toBe('win-fs01');
 
 		await user.clear(input);
 		await user.type(input, '   ');
-		await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 		expect(await within(dialog).findByText('This field is required.')).toBeVisible();
 		expect(input).toHaveFocus();
-		expect(mocks.renameAgent).not.toHaveBeenCalled();
+		expect(mocks.editAgent).not.toHaveBeenCalled();
 
 		await user.clear(input);
 		await user.type(input, '  new-name  ');
-		await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+		const labels = within(dialog).getByLabelText('Labels');
+		await user.type(labels, 'Bad_label,');
+		expect(within(dialog).getByRole('alert')).toHaveTextContent(
+			'Bad_label: Use only the letters a-z, the digits 0-9 and the hyphen.'
+		);
+		await user.clear(labels);
+		await user.click(within(dialog).getByRole('button', { name: 'Remove office' }));
+		await user.type(labels, 'prod db ');
+		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-		await waitFor(() => expect(mocks.renameAgent).toHaveBeenCalledWith('a_01', 'new-name'));
+		await waitFor(() =>
+			expect(mocks.editAgent).toHaveBeenCalledWith('a_01', {
+				hostname: 'new-name',
+				labels: ['prod', 'db']
+			})
+		);
 	});
 
 	it('shows one link per host and the contact, the system and the agent in line 2', async () => {
