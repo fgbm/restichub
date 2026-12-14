@@ -153,14 +153,13 @@
 
 	function planMeta(plan: DashboardPlan): ListMeta[] {
 		return [
+			plan.last_success_at ? null : t('plans.meta.noBackup'),
 			plan.agent_hostname,
 			plan.repository_name,
-			plan.last_success_at
-				? {
-						text: t('plans.meta.lastBackup', { time: ago(plan.last_success_at) }),
-						time: plan.last_success_at
-					}
-				: t('plans.meta.noBackup')
+			plan.last_success_at && {
+				text: t('plans.meta.lastBackup', { time: ago(plan.last_success_at) }),
+				time: plan.last_success_at
+			}
 		];
 	}
 

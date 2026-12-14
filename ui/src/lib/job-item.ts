@@ -13,15 +13,15 @@ export function jobTitle(job: Pick<Job, 'plan_name' | 'kind'>): string {
 	return job.plan_name ?? t(`jobs.kind.${job.kind}` as MessageKey);
 }
 
-/** Line 2: the host, the start, the kind when the title is the plan, the repository, the attempt. */
+/** Line 2: a retry first, then the host, the start, the kind when the title is the plan, the repository. */
 export function jobMeta(job: Job, { host = true }: { host?: boolean } = {}): ListMeta[] {
 	const at = job.started_at ?? job.run_at;
 	return [
+		job.attempt > 1 ? t('jobs.meta.attempt', { n: job.attempt }) : null,
 		host ? (job.agent_hostname ?? '') : null,
 		at ? { text: dayTime(at), time: at } : null,
 		job.plan_name ? t(`jobs.kind.${job.kind}` as MessageKey) : null,
-		job.repository_name ?? '',
-		job.attempt > 1 ? t('jobs.meta.attempt', { n: job.attempt }) : null
+		job.repository_name ?? ''
 	];
 }
 

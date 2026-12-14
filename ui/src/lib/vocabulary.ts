@@ -243,8 +243,13 @@ export function overviewHostState(host: { online: boolean; waiting: boolean }): 
 	return state('online', 'hosts.status.online', 'success', 'host');
 }
 
-export function channelState(channel: Pick<NotificationChannel, 'enabled' | 'kind'>): EntityState {
+export function channelState(
+	channel: Pick<NotificationChannel, 'enabled' | 'kind' | 'last_delivery_ok'>
+): EntityState {
 	if (!channel.enabled) return state('disabled', 'channels.disabled', 'neutral', 'bell-off');
+	if (channel.last_delivery_ok === false) {
+		return state('deliveryFailed', 'channels.status.deliveryFailed', 'warning', 'alert');
+	}
 	return state(
 		'enabled',
 		'channels.enabled',
