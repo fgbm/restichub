@@ -18,7 +18,7 @@ ResticHub adds the format rules and examples to the task. ResticHub sends nothin
 
 ## Check the profile
 
-1. Paste the YAML into the "YAML" field or use "Select file" for a UTF-8 file with the extension `.yaml` or `.yml`.
+1. Paste the text into the "YAML" field or use "Select file". Use a UTF-8 file with the extension `.yaml` or `.yml`.
 2. Select "Check". This step saves nothing and runs no script.
 3. If the check fails, correct the field at the indicated position. You can use "Copy errors" to ask the same assistant for a correction.
 4. After a change, select "Check" again.
