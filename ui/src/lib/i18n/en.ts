@@ -2440,6 +2440,7 @@ export const en = {
 	'hosts.meta.neverSeen': 'no contact yet',
 	'hosts.meta.agent': 'agent {version}',
 	'hosts.meta.agentUpdate': 'agent {version}, {latest} is available',
+	'hosts.meta.scriptsInsecure': 'Scripts: the setting file is not trusted',
 	'hosts.pending.labels': 'labels: {labels}',
 	'hosts.pending.createdBy': 'created by {name}',
 	'jobs.sort.started': 'Started',

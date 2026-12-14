@@ -88,7 +88,7 @@ test('the profiles screen creates, previews, edits and deletes a profile', async
 	await expect(page.getByText('No profiles yet')).toBeVisible();
 });
 
-test('the profile name is the only link of the item and a copy opens a new profile', async ({
+test('the profile name is the only link, the item opens the profile and a copy opens a new profile', async ({
 	page
 }) => {
 	await page.addInitScript(() => localStorage.setItem('restichub.mock.profiles', 'sample'));
@@ -96,10 +96,12 @@ test('the profile name is the only link of the item and a copy opens a new profi
 	await openProfiles(page);
 	await expect(page.getByRole('link', { name: 'web-daily' })).toBeVisible();
 
-	// The remaining part of the item is plain text (UI principles 2.3).
+	// A click on the remaining part of the item opens the record, as the name does (UI principles 2.3).
 	const item = page.getByRole('list', { name: 'Profiles' }).locator('li.item').first();
 	await expect(item.getByRole('link')).toHaveCount(1);
 	await item.locator('.item__meta').click();
+	await expect(page).toHaveURL(/\/profiles\/p_1$/);
+	await page.goBack();
 	await expect(page).toHaveURL(/\/profiles$/);
 
 	await item.getByRole('button', { name: 'Make a copy' }).click();

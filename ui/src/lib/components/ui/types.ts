@@ -162,6 +162,8 @@ export interface ListField {
 	mono?: boolean;
 	/** A Lucide icon before the text; the field shows as a neutral chip, for example the count of parameters. */
 	icon?: IconName;
+	/** A chip only: `warning` marks a problem that the person must fix. */
+	tone?: 'warning';
 	/** An RFC 3339 time: the field is a `<time>` element with the full time in a tooltip. */
 	time?: string;
 	/** The tooltip of the field, for example the cron expression of a schedule. */

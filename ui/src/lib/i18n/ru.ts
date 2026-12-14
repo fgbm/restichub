@@ -2448,6 +2448,7 @@ export const ru: Record<MessageKey, string> = {
 	'hosts.meta.neverSeen': 'связи не было',
 	'hosts.meta.agent': 'агент {version}',
 	'hosts.meta.agentUpdate': 'агент {version}, есть {latest}',
+	'hosts.meta.scriptsInsecure': 'Скрипты: файл настройки не защищён',
 	'hosts.pending.labels': 'метки: {labels}',
 	'hosts.pending.createdBy': 'создал {name}',
 	'jobs.sort.started': 'Запуск',

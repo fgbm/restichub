@@ -29,6 +29,7 @@
 	import { queryFilters } from '#lib/stores/query-filters.svelte.ts';
 	import { t, tErrorCode } from '#lib/i18n/index.ts';
 	import { formatCount } from '#lib/format.ts';
+	import { osFamily } from '#lib/host-picker.ts';
 	import { MAX_LABEL, labelProblem } from '#lib/host-labels.ts';
 	import { ago, inFuture } from '#lib/list-format.ts';
 	import { ENTITY_ICONS, hostState, iconOf, pillOf } from '#lib/vocabulary.ts';
@@ -274,6 +275,8 @@
 		filters.update({ q: '', state: '', os: '', agent_version: '', label: '', scripts: '' });
 	}
 
+	// Line 2 shows a state only when it is not the usual one; the lead icon already shows that a
+	// host is online (ui-principles 2.2).
 	function contact(agent: Agent): ListMeta {
 		if (!agent.first_connected_at) {
 			return {
@@ -281,6 +284,7 @@
 				time: agent.created_at
 			};
 		}
+		if (agent.online) return null;
 		if (!agent.last_seen_at) return t('hosts.meta.neverSeen');
 		return {
 			text: t('hosts.meta.contact', { time: ago(agent.last_seen_at) }),
@@ -288,24 +292,53 @@
 		};
 	}
 
-	function labelsText(agent: Agent): string {
-		if (agent.labels.length === 0) return '';
-		const first = agent.labels.slice(0, 2).join(', ');
-		return agent.labels.length > 2 ? `${first} +${agent.labels.length - 2}` : first;
+	// Scripts are off by default (ADR-0037), so only the trust mode and a refused one show.
+	function scripts(agent: Agent): ListMeta {
+		if (agent.server_scripts === 'enabled') {
+			return {
+				text: t('hosts.serverScripts'),
+				icon: 'terminal',
+				title: t('hosts.serverScripts.risk')
+			};
+		}
+		if (agent.server_scripts === 'insecure') {
+			return {
+				text: t('hosts.meta.scriptsInsecure'),
+				icon: 'alert',
+				tone: 'warning',
+				title: t('hosts.serverScripts.insecure')
+			};
+		}
+		return null;
+	}
+
+	// The build metadata after "+" tells versions apart only for a developer.
+	function release(version: string): string {
+		return version.split('+')[0];
+	}
+
+	function agentVersion(agent: Agent): ListMeta {
+		if (agent.status !== 'active') return null;
+		if (agent.version_status !== 'update_available' && agent.version_status !== 'unsupported') {
+			return null;
+		}
+		return {
+			text: t('hosts.meta.agent', { version: release(agent.agent_version) }),
+			icon: 'circle-arrow-up',
+			title: t('hosts.meta.agentUpdate', {
+				version: agent.agent_version,
+				latest: agent.control_plane_version
+			})
+		};
 	}
 
 	function meta(agent: Agent): ListMeta[] {
-		const update = agent.version_status === 'update_available' && agent.status === 'active';
 		return [
 			contact(agent),
-			`${agent.os} · ${agent.arch}`,
-			update
-				? t('hosts.meta.agentUpdate', {
-						version: agent.agent_version,
-						latest: agent.control_plane_version
-					})
-				: t('hosts.meta.agent', { version: agent.agent_version }),
-			labelsText(agent)
+			scripts(agent),
+			osFamily(agent.os),
+			agentVersion(agent),
+			{ tags: agent.labels.map((label) => ({ label })) }
 		];
 	}
 

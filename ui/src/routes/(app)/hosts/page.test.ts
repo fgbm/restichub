@@ -371,12 +371,12 @@ describe('the Hosts screen', () => {
 		);
 	});
 
-	it('shows one link per host and the contact, the system and the agent in line 2', async () => {
+	it('shows one link per host and only the system and the labels of a usual host in line 2', async () => {
 		mocks.hostRows.mockResolvedValue([
 			agent({ id: 'a_01', hostname: 'win-fs01', labels: ['office', '1c', 'prod'] }),
 			agent({ id: 'a_02', hostname: 'srv-db-01', os: 'linux' })
 		]);
-		render(Hosts);
+		const { container } = render(Hosts);
 
 		await screen.findByText('win-fs01');
 		// The item holds one link: the host page (design/style/ui-principles.md, 2.3).
@@ -384,12 +384,41 @@ describe('the Hosts screen', () => {
 			expect.stringMatching(/\/hosts\/a_01$/),
 			expect.stringMatching(/\/hosts\/a_02$/)
 		]);
-		expect(screen.getAllByText(/^contact .* ago$/)).toHaveLength(2);
-		expect(screen.getByText('windows · amd64')).toBeInTheDocument();
-		expect(screen.getAllByText('agent 0.4.2')).toHaveLength(2);
-		expect(screen.getByText('office, 1c +1')).toBeInTheDocument();
+		const lines = [...container.querySelectorAll('.item__meta')].map((line) =>
+			line.textContent?.replace(/\s+/g, ' ').trim()
+		);
+		expect(lines).toEqual(['Windows · office1c +1', 'Linux']);
 		// A host in the usual state has no pill.
 		expect(document.querySelector('.status')).toBeNull();
+	});
+
+	it('shows the last contact only for a host that is offline', async () => {
+		mocks.hostRows.mockResolvedValue([
+			agent({ id: 'a_01', hostname: 'host-live' }),
+			agent({ id: 'a_02', hostname: 'host-down', online: false })
+		]);
+		render(Hosts);
+
+		await screen.findByText('host-down');
+		expect(screen.getAllByText(/^contact .* ago$/)).toHaveLength(1);
+	});
+
+	it('fr_hk_08 marks a host that runs server scripts and a host that refused them', async () => {
+		mocks.hostRows.mockResolvedValue([
+			agent({ id: 'a_01', hostname: 'host-off' }),
+			agent({ id: 'a_02', hostname: 'host-trusted', server_scripts: 'enabled' }),
+			agent({ id: 'a_03', hostname: 'host-refused', server_scripts: 'insecure' })
+		]);
+		const { container } = render(Hosts);
+
+		await screen.findByText('host-refused');
+		const chips = [...container.querySelectorAll('.item__chip')];
+		expect(chips.map((chip) => chip.textContent?.trim())).toEqual([
+			'Server scripts',
+			'Scripts: the setting file is not trusted'
+		]);
+		expect(chips[0]).not.toHaveClass('item__chip--warning');
+		expect(chips[1]).toHaveClass('item__chip--warning');
 	});
 
 	it('links the host name to the host page', async () => {
@@ -406,7 +435,7 @@ describe('the Hosts screen', () => {
 			agent({
 				id: 'a_02',
 				hostname: 'host-old',
-				agent_version: '0.3.0',
+				agent_version: '0.3.0+b1',
 				version_status: 'update_available'
 			}),
 			agent({
@@ -427,7 +456,13 @@ describe('the Hosts screen', () => {
 		render(Hosts);
 
 		await screen.findByText('host-refused');
-		expect(screen.getAllByText('agent 0.3.0, 0.4.2 is available')).toHaveLength(1);
+		// Only an agent that is not current shows its version, without the build metadata.
+		const versions = screen.getAllByText(/^agent /);
+		expect(versions.map((version) => version.textContent?.trim())).toEqual([
+			'agent 0.3.0',
+			'agent 0.1.0'
+		]);
+		expect(versions[0]).toHaveAttribute('title', 'agent 0.3.0+b1, 0.4.2 is available');
 		expect(screen.getByText('Agent too old', { selector: '.status' })).toBeInTheDocument();
 		expect(screen.getByText('Revoked', { selector: '.status' })).toBeInTheDocument();
 	});

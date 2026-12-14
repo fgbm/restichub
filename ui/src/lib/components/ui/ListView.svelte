@@ -177,6 +177,30 @@
 			}));
 	}
 
+	// A click on a control of the item belongs to that control.
+	const CONTROLS = 'a, button, input, select, textarea, label, summary, [role="button"]';
+
+	// The item delegates to its title, so the title stays the only link (ui-principles 2.3). The
+	// click that ends a text selection does not open the record.
+	function openFromItem(event: MouseEvent): void {
+		if (!(event.target instanceof Element) || event.target.closest(CONTROLS)) return;
+		if (window.getSelection()?.toString()) return;
+		const item = event.currentTarget as HTMLElement;
+		const title = item.querySelector('.item__title');
+		const newTab = event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey;
+		if (title instanceof HTMLAnchorElement && newTab) {
+			window.open(title.href, '_blank', 'noopener');
+		} else if (event.button === 0 && title instanceof HTMLElement) {
+			title.click();
+		}
+	}
+
+	// Without this, a middle click on the item starts the autoscroll of the browser.
+	function holdMiddleButton(event: MouseEvent): void {
+		if (event.button !== 1 || !(event.target instanceof Element)) return;
+		if (!event.target.closest(CONTROLS)) event.preventDefault();
+	}
+
 	function goTo(next: number): void {
 		page = next;
 		onPageChange?.(next);
@@ -253,14 +277,22 @@
 						{@const name = title(item)}
 						{@const link = href?.(item)}
 						{@const current = selected?.(item) ?? false}
+						{@const opens = Boolean(link) || Boolean(onOpen)}
 						{#if row.group !== null}
 							<li class="group">{row.group}</li>
 						{/if}
+						<!-- The keyboard opens the record with the title link; the item only widens the
+						     target of the pointer. -->
+						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 						<li
 							class="item"
 							class:item--aside={Boolean(aside)}
 							class:item--single={fields.length === 0 && !number}
 							class:item--selected={current}
+							class:item--opens={opens}
+							onclick={opens ? openFromItem : undefined}
+							onauxclick={opens ? openFromItem : undefined}
+							onmousedown={opens ? holdMiddleButton : undefined}
 						>
 							<span
 								class="item__lead"
@@ -326,7 +358,11 @@
 														title={field.title ?? fullTime(field.time)}>{field.text}</time
 													>
 												{:else if field.icon}
-													<span class="item__chip" title={field.title}>
+													<span
+														class="item__chip"
+														class:item__chip--warning={field.tone === 'warning'}
+														title={field.title}
+													>
 														<Icon name={field.icon} size="xs" />
 														{field.text}
 													</span>
@@ -515,8 +551,13 @@
 		white-space: nowrap;
 	}
 
+	.item--opens {
+		cursor: pointer;
+	}
+
 	a.item__title:hover,
-	button.item__title:hover {
+	button.item__title:hover,
+	.item--opens:hover .item__title {
 		color: var(--rh-color-link);
 		text-decoration: underline;
 		cursor: pointer;
@@ -595,6 +636,12 @@
 		font-weight: var(--rh-font-weight-semibold);
 		line-height: 16px;
 		vertical-align: middle;
+	}
+
+	.item__chip--warning {
+		border-color: var(--rh-color-warning-subtle-border);
+		background-color: var(--rh-color-warning-subtle);
+		color: var(--rh-color-warning-subtle-text);
 	}
 
 	.item__meta time,
