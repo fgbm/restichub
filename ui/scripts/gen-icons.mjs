@@ -113,7 +113,9 @@ export const mapping = {
 	eraser: 'eraser',
 	'shield-check': 'shield-check',
 	'plug-zap': 'plug-zap',
-	'rotate-ccw': 'rotate-ccw'
+	'rotate-ccw': 'rotate-ccw',
+	maximize: 'maximize-2',
+	minimize: 'minimize-2'
 };
 
 /** Icons that Lucide draws as an outline but the app shows as a solid shape. */

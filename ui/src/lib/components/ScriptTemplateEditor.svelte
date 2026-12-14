@@ -13,6 +13,7 @@
 		ScriptTemplateParameter
 	} from '#lib/api/index.ts';
 	import CodeEditor from './CodeEditor.svelte';
+	import { scriptLanguage } from '#lib/highlight.ts';
 	import ProfileSection from './ProfileSection.svelte';
 	import { RecordPage, SummaryPanel } from './layout/index.ts';
 	import {
@@ -561,6 +562,7 @@
 	>
 		<CodeEditor
 			id="template-body"
+			language={scriptLanguage(interpreter)}
 			label={t('scripts.body')}
 			help={t('scripts.bodyHelp')}
 			error={fieldError(formProblem, 'body')}

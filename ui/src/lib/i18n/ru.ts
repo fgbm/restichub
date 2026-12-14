@@ -1755,6 +1755,8 @@ export const ru: Record<MessageKey, string> = {
 	'scripts.bodyHelp': 'Текст скрипта. Не больше 64 КиБ.',
 	'scripts.bodyTooLong': 'Скрипт длиннее 64 КиБ.',
 	'scripts.lines': 'Строк: {count}',
+	'code.fullscreen': 'Во весь экран',
+	'code.exitFullscreen': 'Свернуть',
 	'scripts.timeout': 'Лимит времени, секунд',
 	'scripts.timeoutHelp': 'Пустое значение означает один час.',
 	'scripts.failurePolicy': 'Если скрипт завершился с ошибкой',
