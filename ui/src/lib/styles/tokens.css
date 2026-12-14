@@ -173,6 +173,14 @@
 	--rh-color-skeleton: #e4e8ed;
 	--rh-color-skeleton-shine: #eef1f4;
 	--rh-color-code-bg: #f6f8fa;
+
+	/* Code highlight. The aliases follow the theme through the status colors. */
+	--rh-color-syntax-comment: var(--rh-color-text-subtle);
+	--rh-color-syntax-string: var(--rh-color-success-text);
+	--rh-color-syntax-number: var(--rh-color-warning-text);
+	--rh-color-syntax-keyword: var(--rh-color-danger-text);
+	--rh-color-syntax-variable: var(--rh-color-info-text);
+	--rh-color-syntax-meta: var(--rh-color-text-muted);
 }
 
 /* Dark theme. The same values apply for the explicit theme and for `system`. */

@@ -285,6 +285,7 @@
 			<div class="stack">
 				<CodeEditor
 					id={YAML_ID}
+					language="yaml"
 					label={t('pi.yaml.label')}
 					help={t('pi.yaml.help')}
 					error={emptyError && yaml.trim() === ''

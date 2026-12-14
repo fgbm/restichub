@@ -9,6 +9,7 @@
 	import { AFTER_PHASES, INTERPRETERS, MAX_BODY_BYTES, byteLength } from '#lib/scripts.ts';
 	import type { Group, ScriptDraft } from '#lib/scripts.ts';
 	import CodeEditor from './CodeEditor.svelte';
+	import { scriptLanguage } from '#lib/highlight.ts';
 
 	let {
 		script = $bindable(),
@@ -190,6 +191,7 @@
 			{/if}
 			<CodeEditor
 				id={`script-${script.key}-body`}
+				language={scriptLanguage(script.interpreter)}
 				label={t('scripts.body')}
 				help={t('scripts.bodyHelp')}
 				error={bodyError}

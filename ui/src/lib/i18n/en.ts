@@ -1749,6 +1749,8 @@ export const en = {
 	'scripts.bodyHelp': 'The text of the script. At most 64 KiB.',
 	'scripts.bodyTooLong': 'The script is longer than 64 KiB.',
 	'scripts.lines': '{count} lines',
+	'code.fullscreen': 'Full screen',
+	'code.exitFullscreen': 'Exit full screen',
 	'scripts.timeout': 'Time limit in seconds',
 	'scripts.timeoutHelp': 'An empty value means one hour.',
 	'scripts.failurePolicy': 'If the script fails',
