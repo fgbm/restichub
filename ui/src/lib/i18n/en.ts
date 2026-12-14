@@ -745,6 +745,10 @@ export const en = {
 	'profiles.pathsWindows': 'Windows',
 	'profiles.pathsLinux': 'Linux',
 	'profiles.pathsMacos': 'macOS',
+	'profiles.system.choose': 'Select a system',
+	'profiles.system.several': 'Several systems',
+	'profiles.system.all': 'All systems',
+	'profiles.system.hostReason': 'The profile is for {systems} only',
 	'profiles.excludes': 'Patterns',
 	'profiles.excludeFiles': 'Exclude list file on the host',
 	'profiles.tags': 'Tags',
@@ -780,8 +784,6 @@ export const en = {
 	'profiles.warningsTitle': 'The profile is saved with warnings.',
 	'profiles.planWarningsTitle': 'The profile is saved, but the jobs of these plans fail.',
 	'profiles.mismatch.noPaths': 'The profile has no paths for the system of the host.',
-	'profiles.warning.noPaths':
-		'The profile has no paths for {os}. The backup fails on a host with {os}.',
 	'profiles.warning.vss': 'VSS is not available on {os}. The backup fails on a host with {os}.',
 	'profiles.warning.label':
 		'The section "{section}" uses a host label. The job fails on a host that does not have this label.',
@@ -1994,8 +1996,13 @@ export const en = {
 	'pe.section.check': 'Repository check',
 	'pe.section.scripts': 'Scripts on the host',
 	'pe.section.limits': 'Run limits',
-	'pe.paths.lead':
-		'What to back up, one path for each line. The paths for all systems apply on any host. The other paths apply on their own system only.',
+	'pe.paths.lead': 'What to back up, one path for each line.',
+	'pe.paths.single': 'Paths',
+	'pe.system.label': 'System',
+	'pe.system.helpNone': 'The system of the hosts that run the profile.',
+	'pe.system.helpOne': 'The profile runs only on {system} hosts.',
+	'pe.system.helpSeveral':
+		'The paths for "All systems" apply on each host. The other paths apply only on their own system. You can select one system when only that system has paths.',
 	'pe.excludes.lead': 'What not to back up. One entry for each line.',
 	'pe.excludes.filesHelp':
 		'The path to a file on the host that holds the list of patterns. restic --exclude-file.',
@@ -2006,7 +2013,9 @@ export const en = {
 		'Labels of the snapshots of this profile. The retention rules and the searches use them.',
 	'pe.tags.help': 'Press Enter, a comma or a space after each tag.',
 	'pe.tags.placeholder': 'Add a tag and press Enter',
-	'pe.options.vssHelp': 'Windows only: a copy of a consistent volume snapshot.',
+	'pe.options.vssHelp': 'A copy of a consistent volume snapshot.',
+	'pe.options.vssOtherSystem':
+		'VSS works only in a Windows profile. Clear VSS, or select the Windows system in "What to back up".',
 	'pe.options.oneFsHelp': 'Mounted volumes inside the paths are skipped.',
 	'pe.options.cachesHelp': 'Directories with a CACHEDIR.TAG file are skipped.',
 	'pe.options.lowPriorityHelp':
@@ -2648,9 +2657,9 @@ export const en = {
 	'pi.prompt.intro':
 		'Make one ResticHub profile. Ask about the operating systems, folders, run conditions and behavior on errors that the task does not give. Do not ask for secrets. If the task cannot be done with this format, explain why. When the task is clear, return only one YAML document without Markdown. When you correct the document, return it in full.',
 	'pi.prompt.fields':
-		'The root holds format: restichub/profile/v1 and the object profile. The object profile can hold only these fields.\n• name: a name of at most 100 characters.\n• paths: an object with lists of absolute paths under the keys linux, windows, macos or all. At least one path is necessary. Write each path and pattern in single quotes.\n• excludes, exclude_files, tags: lists of strings. A tag cannot hold a comma or start with restichub-.\n• parameters: a list of declarations with name, kind (text or secret), required and an optional description. Each name is unique and matches ^[a-z][a-z0-9_]{0,63}$. Use required: true when there is no agreed text default_value. A secret has no value and no default_value. The reference {{param.site}} is allowed only for a text parameter in paths, excludes, exclude_files and tags. Write the root of each path explicitly.\n• options: the booleans one_file_system, exclude_caches, use_fs_snapshot (Windows only), priority (normal or low), the integers limit_upload_kib and limit_download_kib in KiB/s, stall_timeout_minutes (5–10080), max_duration_minutes (0–43200).\n• retention: only when the task asks for it. The positive integers keep_last, keep_hourly, keep_daily, keep_weekly, keep_monthly, keep_yearly, or the string keep_within such as `30d`.\n• check: only when the task asks for it. read_data_subset is a string with an integer percent from `1%` to `100%` or a group `n/t`, where 1 ≤ n ≤ t.',
+		'The root holds format: restichub/profile/v1 and the object profile. The object profile can hold only these fields.\n• name: a name of at most 100 characters.\n• paths: an object with lists of absolute paths under the keys linux, windows, macos or all. At least one path is necessary. The profile runs only on the systems that have paths. For a profile of one system, put the paths under the key of that system only. Use all only for a path that is the same on each system, for example a path from a text parameter. Write each path and pattern in single quotes.\n• excludes, exclude_files, tags: lists of strings. A tag cannot hold a comma or start with restichub-.\n• parameters: a list of declarations with name, kind (text or secret), required and an optional description. Each name is unique and matches ^[a-z][a-z0-9_]{0,63}$. Use required: true when there is no agreed text default_value. A secret has no value and no default_value. The reference {{param.site}} is allowed only for a text parameter in paths, excludes, exclude_files and tags. Write the root of each path explicitly.\n• options: the booleans one_file_system, exclude_caches, use_fs_snapshot (only for a profile with paths under windows only), priority (normal or low), the integers limit_upload_kib and limit_download_kib in KiB/s, stall_timeout_minutes (5–10080), max_duration_minutes (0–43200).\n• retention: only when the task asks for it. The positive integers keep_last, keep_hourly, keep_daily, keep_weekly, keep_monthly, keep_yearly, or the string keep_within such as `30d`.\n• check: only when the task asks for it. read_data_subset is a string with an integer percent from `1%` to `100%` or a group `n/t`, where 1 ≤ n ≤ t.',
 	'pi.prompt.scripts':
-		'• scripts: only when the task needs them. A list of at most 32 scripts, together at most 1 MiB. Each script has name, interpreter (bash, sh, powershell or cmd), phase (before, after, on_success, on_error or finally), timeout_seconds (1–86400), failure_policy (abort_backup or continue), body (a YAML block | of at most 64 KiB) and an optional list env. The sequence in a phase is the sequence of the list.\n\nAn env variable has name, kind and value. For a parameter, use {name: PGPASSWORD, kind: parameter, value: app_pg_password} and declare app_pg_password with kind: secret in parameters. For a fixed text that is not secret, use kind: string. In body, read the variables from the environment with the means of the interpreter. Do not put references in the code. Do not put secrets in arguments, files or output. Do not use eval and do not download code. Do not send a secret to an address that a text parameter can change.\n\nFor a necessary dump, use before and abort_backup. On an error, stop the script with an exit code that is not zero. Make the path of the finished dump agree with paths. Do not replace a good dump when the preparation fails.',
+		'• scripts: only when the task needs them. A list of at most 32 scripts, together at most 1 MiB. Each script has name, interpreter (powershell or cmd for Windows, bash or sh for Linux and macOS), phase (before, after, on_success, on_error or finally), timeout_seconds (1–86400), failure_policy (abort_backup or continue), body (a YAML block | of at most 64 KiB) and an optional list env. The sequence in a phase is the sequence of the list.\n\nAn env variable has name, kind and value. For a parameter, use {name: PGPASSWORD, kind: parameter, value: app_pg_password} and declare app_pg_password with kind: secret in parameters. For a fixed text that is not secret, use kind: string. In body, read the variables from the environment with the means of the interpreter. Do not put references in the code. Do not put secrets in arguments, files or output. Do not use eval and do not download code. Do not send a secret to an address that a text parameter can change.\n\nFor a necessary dump, use before and abort_backup. On an error, stop the script with an exit code that is not zero. Make the path of the finished dump agree with paths. Do not replace a good dump when the preparation fails.',
 	'pi.prompt.noScripts':
 		'The field scripts is not available. If the task needs a script, for example a database dump, do not replace it with a file backup. Say that this profile cannot be made without a script.',
 	'pi.prompt.avoid':

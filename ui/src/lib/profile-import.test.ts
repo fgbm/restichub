@@ -47,7 +47,9 @@ describe('AC-PF-14 the prompt', () => {
 describe('AC-PF-13 the script fields follow the right', () => {
 	it('ac_pf_13_the_script_right_adds_the_script_fields_and_the_secret_rule', () => {
 		const prompt = importPrompt({ scripts: true, task: '' });
-		expect(prompt).toContain('interpreter (bash, sh, powershell or cmd)');
+		expect(prompt).toContain(
+			'interpreter (powershell or cmd for Windows, bash or sh for Linux and macOS)'
+		);
 		expect(prompt).toContain('kind: parameter');
 		expect(prompt).toContain(EXAMPLE_SCRIPT.trimEnd());
 	});

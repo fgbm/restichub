@@ -6,12 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { mismatchText, warningText } from './profile-warnings.ts';
 
 describe('the text of a profile warning', () => {
-	it('fr_pf_05_names_the_system_without_paths', () => {
-		expect(warningText({ field: 'paths', reason: 'empty', os: 'macos' })).toBe(
-			'The profile has no paths for macOS. The backup fails on a host with macOS.'
-		);
-	});
-
 	it('fr_pf_05_names_the_system_without_vss', () => {
 		const warning = { field: 'options.use_fs_snapshot', reason: 'unsupported', os: 'linux' };
 		expect(warningText(warning)).toBe(

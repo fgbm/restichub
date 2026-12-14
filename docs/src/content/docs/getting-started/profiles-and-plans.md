@@ -15,7 +15,7 @@ A profile defines what to back up. A plan runs a profile on a host and writes to
 
 1. Open the screen "Profiles" and select "Add profile".
 2. In the section "Main", enter a name in "Profile".
-3. In the section "What to back up", enter one path in each line. A path in "All systems" applies to every host. A path in "Windows", "Linux" or "macOS" applies only to that system.
+3. In the section "What to back up", select the system of the hosts in "System". Then enter one path in each line in "Paths". For hosts of different systems, select "Several systems". A path in "All systems" applies to every host. A path in "Windows", "Linux" or "macOS" applies only to that system.
 4. In the section "Exclusions", enter the patterns and the paths to skip. This step is optional.
 5. In the section "Retention", select a preset: "Minimum", "Standard" or "Long". The preset sets the rules that decide which snapshots stay. See [Retention rules](/restichub/concepts/profiles/#retention-rules).
 6. Select "Save".

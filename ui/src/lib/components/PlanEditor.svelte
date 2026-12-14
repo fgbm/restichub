@@ -46,6 +46,7 @@
 	import type { HostRef } from '#lib/host-picker.ts';
 	import type { SummaryState } from '#lib/profile-form.ts';
 	import { mismatchText, profileSection } from '#lib/profile-warnings.ts';
+	import { hostSystemReason } from '#lib/profile-system.ts';
 	import {
 		browserTimeZone,
 		describeCron,
@@ -150,14 +151,18 @@
 		agents.filter((agent) => agent.status === 'active' || agent.id === existing?.agent_id)
 	);
 	function hostReason(agent: HostRef): string | null {
+		const system = hostSystemReason(agent, profile?.paths);
+		if (system) return system;
 		if (localHost === null || agent.id === localHost) return null;
 		return localHost === ''
 			? t('pl.source.localNoHost', { name: repositoryName })
 			: t('hostPicker.localRepository', { repository: repositoryName, host: localHostName });
 	}
-	const hostMismatch = $derived(
-		localHost !== null && agentId !== localHost ? t('reason.not_repository_host') : undefined
-	);
+	const hostMismatch = $derived.by(() => {
+		if (localHost !== null && agentId !== localHost) return t('reason.not_repository_host');
+		const agent = agents.find((item) => item.id === agentId);
+		return (agent && hostSystemReason(agent, profile?.paths)) ?? undefined;
+	});
 	const policyOptions = $derived<SelectOption[]>(
 		POLICIES.map((value) => ({ value, label: describeMissedRunPolicy(value, t) }))
 	);

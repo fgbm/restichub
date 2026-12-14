@@ -105,7 +105,7 @@ async fn ac_pf_11_import_is_a_draft_and_only_create_writes_the_profile() {
     );
     assert_eq!(profile["retention"], Value::Null);
     assert_eq!(profile["check"], Value::Null);
-    assert_eq!(result["warnings"].as_array().expect("warnings").len(), 2);
+    assert_eq!(result["warnings"], json!([]), "{result}");
 
     let (status, _, list) = send(
         &app,
@@ -233,6 +233,26 @@ async fn ac_pf_13_rejects_nonportable_and_invalid_script_settings() {
         validate(&long, Role::Admin, StatusCode::BAD_REQUEST).await["field"],
         "scripts[0].body"
     );
+}
+
+#[tokio::test]
+async fn ac_pf_15_the_save_checks_only_the_systems_that_have_paths() {
+    let windows = r#"format: restichub/profile/v1
+profile: {name: x, paths: {windows: ['C:\Data']}, options: {use_fs_snapshot: true}}"#;
+    let result = validate(windows, Role::Operator, StatusCode::OK).await;
+    assert_eq!(result["warnings"], json!([]), "{result}");
+
+    let every = r#"format: restichub/profile/v1
+profile: {name: x, paths: {all: ['/srv']}, options: {use_fs_snapshot: true}}"#;
+    let result = validate(every, Role::Operator, StatusCode::OK).await;
+    let systems: Vec<&str> = result["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .filter(|warning| warning["field"] == "options.use_fs_snapshot")
+        .map(|warning| warning["os"].as_str().expect("os"))
+        .collect();
+    assert_eq!(systems, ["linux", "macos"], "{result}");
 }
 
 #[tokio::test]

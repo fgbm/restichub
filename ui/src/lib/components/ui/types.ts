@@ -4,6 +4,7 @@ import type { IconName } from './icons';
 export interface SelectOption {
 	value: string;
 	label: string;
+	disabled?: boolean;
 }
 
 /** A part of the secondary line of a record: a muted text or a small tag chip. */

@@ -3,6 +3,7 @@ import type { FilterOption, RecordOption, RecordPart } from '#lib/components/ui/
 import { t } from '#lib/i18n/index.ts';
 import type { MessageKey } from '#lib/i18n/index.ts';
 import { parameterChip } from '#lib/parameters.ts';
+import { systemsText } from '#lib/profile-system.ts';
 
 type ProfileRef = Pick<Profile, 'id' | 'name' | 'paths' | 'retention'> & {
 	parameters?: Profile['parameters'];
@@ -60,14 +61,14 @@ export function profileParameterNames(profile: ProfileRef): string[] {
 }
 
 /**
- * The secondary line of a profile: the count of its parameters, its path and its retention. A
- * profile has no repository (ADR-0047).
+ * The secondary line of a profile: the count of its parameters, its systems, its path and its
+ * retention. A profile has no repository (ADR-0047).
  */
 export function profileDescription(profile: ProfileRef): RecordPart[] {
 	const chip = parameterChip(profile.parameters ?? []);
 	return [
 		...(chip ? [{ tag: chip, icon: 'braces' as const }] : []),
-		...[profilePathText(profile), profileRetention(profile)].filter(
+		...[systemsText(profile.paths), profilePathText(profile), profileRetention(profile)].filter(
 			(part): part is string => part !== ''
 		)
 	];

@@ -65,15 +65,21 @@
 		blankParameter,
 		declaredParameters,
 		draftFromProfile,
+		draftPaths,
 		emptyDraft,
 		enabledCount,
+		lockedSystems,
 		parameterUses,
+		PATH_FIELDS,
 		settingsOf,
 		splitLines,
 		summarize,
 		minutesToHours,
+		withSystem,
 		MAX_TAGS
 	} from '#lib/profile-form.ts';
+	import { SYSTEMS, hostSystemReason, isSystem, systemName } from '#lib/profile-system.ts';
+	import type { SystemChoice } from '#lib/profile-system.ts';
 	import type { ProfileDraft, ProfileParameterDraft } from '#lib/profile-form.ts';
 	import {
 		SECTION_TITLES,
@@ -209,19 +215,6 @@
 			repositories = repositoryList;
 			agents = agentList;
 			plans = planList;
-			// The commands panel opens with the host that the person kept, else the host of the first
-			// plan of the profile, else the first online host (AC-UI-11).
-			const active = agentList.filter((agent) => agent.status === 'active');
-			if (!active.some((agent) => agent.id === commandHostId)) {
-				const planned = profileId
-					? planList.find((plan) => plan.profile_id === profileId)?.agent_id
-					: undefined;
-				commandHostId =
-					active.find((agent) => agent.id === planned)?.id ??
-					active.find((agent) => agent.online)?.id ??
-					active[0]?.id ??
-					'';
-			}
 			commandRepositoryId =
 				repositoryList.find((item) => item.initialized)?.id ?? repositoryList[0]?.id ?? '';
 			if (profileId) {
@@ -446,7 +439,7 @@
 	let previewProblem = $state<ApiProblem | null>(null);
 	const previewRequests = latest();
 	// AC-UI-11 keeps the host of the commands panel for the browser.
-	let commandHostId = $state(
+	let chosenHostId = $state(
 		loadPreference(
 			'browser',
 			'commands.host',
@@ -456,8 +449,28 @@
 	);
 	let commandRepositoryId = $state('');
 
+	const paths = $derived(draftPaths(draft));
+	function commandHostReason(host: { os: string }): string | null {
+		return hostSystemReason(host, paths);
+	}
+	// The panel shows the host that the person kept, else the host of the first plan of the profile,
+	// else the first online host; each one only when it fits the systems of the draft (FR-PF-14).
+	const commandHostId = $derived.by(() => {
+		const fitting = activeHosts.filter((host) => !commandHostReason(host));
+		const planned = profileId
+			? plans.find((plan) => plan.profile_id === profileId)?.agent_id
+			: undefined;
+		return (
+			fitting.find((host) => host.id === chosenHostId)?.id ??
+			fitting.find((host) => host.id === planned)?.id ??
+			fitting.find((host) => host.online)?.id ??
+			fitting[0]?.id ??
+			''
+		);
+	});
+
 	function selectCommandHost(id: string): void {
-		commandHostId = id;
+		chosenHostId = id;
 		savePreference('browser', 'commands.host', id);
 	}
 
@@ -517,11 +530,27 @@
 		return () => clearTimeout(timer);
 	});
 
-	const hasPaths = $derived(
-		[draft.pathsAll, draft.pathsWindows, draft.pathsLinux, draft.pathsMacos].some(
-			(text) => text.trim() !== ''
-		)
+	const hasPaths = $derived(Object.values(paths).some((list) => list.length > 0));
+
+	const singleField = $derived(isSystem(draft.system) ? PATH_FIELDS[draft.system] : null);
+	const systemOptions = $derived.by<SelectOption[]>(() => {
+		const locked = lockedSystems(draft);
+		return [...SYSTEMS, 'several' as const].map((value) => ({
+			value,
+			label: systemName(value),
+			disabled: isSystem(value) && locked.includes(value)
+		}));
+	});
+	const systemHelp = $derived(
+		draft.system === ''
+			? t('pe.system.helpNone')
+			: draft.system === 'several'
+				? t('pe.system.helpSeveral')
+				: t('pe.system.helpOne', { system: systemName(draft.system) })
 	);
+	function selectSystem(event: Event): void {
+		draft = withSystem(draft, (event.currentTarget as HTMLSelectElement).value as SystemChoice);
+	}
 
 	async function copyCommands(): Promise<void> {
 		const commands = previewResult?.steps.map((step) => step.command) ?? [];
@@ -730,53 +759,78 @@
 		bind:open={open.paths}
 	>
 		<p class="lead">{t('pe.paths.lead')}</p>
-		<VariableTextarea
-			id="profile-paths-all"
-			label={t('profiles.pathsAll')}
-			help={t('pe.vars.help')}
-			error={fieldError(formProblem, 'paths.all') ?? secretReferenceIn(draft.pathsAll)}
-			rows={2}
-			parameters={listParameters}
-			labels={hostLabelKeys}
-			ondeclare={declareParameter}
-			bind:value={draft.pathsAll}
+		<Select
+			id="profile-system"
+			label={t('pe.system.label')}
+			help={systemHelp}
+			placeholder={t('profiles.system.choose')}
+			options={systemOptions}
+			value={draft.system}
+			onchange={selectSystem}
 		/>
-		{@render parameterHint(undeclaredIn(draft.pathsAll))}
-		<div class="grid3">
+		{#if singleField}
 			<VariableTextarea
-				id="profile-paths-windows"
-				label={t('profiles.pathsWindows')}
-				error={fieldError(formProblem, 'paths.windows') ?? secretReferenceIn(draft.pathsWindows)}
-				rows={3}
+				id="profile-paths-{draft.system}"
+				label={t('pe.paths.single')}
+				help={t('pe.vars.help')}
+				error={fieldError(formProblem, `paths.${draft.system}`) ??
+					secretReferenceIn(draft[singleField])}
+				rows={4}
 				parameters={listParameters}
 				labels={hostLabelKeys}
 				ondeclare={declareParameter}
-				bind:value={draft.pathsWindows}
+				bind:value={draft[singleField]}
 			/>
-			{@render parameterHint(undeclaredIn(draft.pathsWindows))}
+			{@render parameterHint(undeclaredIn(draft[singleField]))}
+		{:else if draft.system === 'several'}
 			<VariableTextarea
-				id="profile-paths-linux"
-				label={t('profiles.pathsLinux')}
-				error={fieldError(formProblem, 'paths.linux') ?? secretReferenceIn(draft.pathsLinux)}
-				rows={3}
+				id="profile-paths-all"
+				label={t('profiles.pathsAll')}
+				help={t('pe.vars.help')}
+				error={fieldError(formProblem, 'paths.all') ?? secretReferenceIn(draft.pathsAll)}
+				rows={2}
 				parameters={listParameters}
 				labels={hostLabelKeys}
 				ondeclare={declareParameter}
-				bind:value={draft.pathsLinux}
+				bind:value={draft.pathsAll}
 			/>
-			{@render parameterHint(undeclaredIn(draft.pathsLinux))}
-			<VariableTextarea
-				id="profile-paths-macos"
-				label={t('profiles.pathsMacos')}
-				error={fieldError(formProblem, 'paths.macos') ?? secretReferenceIn(draft.pathsMacos)}
-				rows={3}
-				parameters={listParameters}
-				labels={hostLabelKeys}
-				ondeclare={declareParameter}
-				bind:value={draft.pathsMacos}
-			/>
-			{@render parameterHint(undeclaredIn(draft.pathsMacos))}
-		</div>
+			{@render parameterHint(undeclaredIn(draft.pathsAll))}
+			<div class="grid3">
+				<VariableTextarea
+					id="profile-paths-windows"
+					label={t('profiles.pathsWindows')}
+					error={fieldError(formProblem, 'paths.windows') ?? secretReferenceIn(draft.pathsWindows)}
+					rows={3}
+					parameters={listParameters}
+					labels={hostLabelKeys}
+					ondeclare={declareParameter}
+					bind:value={draft.pathsWindows}
+				/>
+				{@render parameterHint(undeclaredIn(draft.pathsWindows))}
+				<VariableTextarea
+					id="profile-paths-linux"
+					label={t('profiles.pathsLinux')}
+					error={fieldError(formProblem, 'paths.linux') ?? secretReferenceIn(draft.pathsLinux)}
+					rows={3}
+					parameters={listParameters}
+					labels={hostLabelKeys}
+					ondeclare={declareParameter}
+					bind:value={draft.pathsLinux}
+				/>
+				{@render parameterHint(undeclaredIn(draft.pathsLinux))}
+				<VariableTextarea
+					id="profile-paths-macos"
+					label={t('profiles.pathsMacos')}
+					error={fieldError(formProblem, 'paths.macos') ?? secretReferenceIn(draft.pathsMacos)}
+					rows={3}
+					parameters={listParameters}
+					labels={hostLabelKeys}
+					ondeclare={declareParameter}
+					bind:value={draft.pathsMacos}
+				/>
+				{@render parameterHint(undeclaredIn(draft.pathsMacos))}
+			</div>
+		{/if}
 	</ProfileSection>
 
 	<ProfileSection
@@ -852,11 +906,15 @@
 		bind:open={open.options}
 	>
 		<div class="checks">
-			<Checkbox
-				label={t('profiles.options.vss')}
-				help={t('pe.options.vssHelp')}
-				bind:checked={draft.vss}
-			/>
+			{#if draft.system === 'windows' || draft.vss}
+				<Checkbox
+					label={t('profiles.options.vss')}
+					help={draft.system === 'windows'
+						? t('pe.options.vssHelp')
+						: t('pe.options.vssOtherSystem')}
+					bind:checked={draft.vss}
+				/>
+			{/if}
 			<Checkbox
 				label={t('profiles.options.oneFileSystem')}
 				help={t('pe.options.oneFsHelp')}
@@ -1077,6 +1135,7 @@
 				<HostPicker
 					id="commands-host"
 					hosts={activeHosts}
+					reason={commandHostReason}
 					value={commandHostId}
 					onchange={selectCommandHost}
 				/>

@@ -23,7 +23,8 @@ enum SaveOutcome {
     Warning(ProfileWarning),
 }
 
-/// Runs the compiler against a synthetic target for each operating system (FR-PF-05).
+/// Runs the compiler against a synthetic target for each operating system that has paths
+/// (FR-PF-05, FR-PF-14).
 ///
 /// A template error is wrong for every target, so it refuses the request. An operating-system or
 /// version mismatch is a warning, because a profile may target several operating systems. The
@@ -40,14 +41,10 @@ pub fn save_warnings(profile: &ValidatedProfile) -> Result<Vec<ProfileWarning>, 
     let mut warnings = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut compatible = false;
-    for os in [
-        OperatingSystem::Linux,
-        OperatingSystem::Windows,
-        OperatingSystem::Macos,
-    ] {
+    for os in compiler_profile.paths.systems() {
         let target = synthetic_target(os, &profile.parameters);
         let result = compile(&compiler_profile, None, &target);
-        // A missing label can exist on the real host. No host can supply paths or change its OS.
+        // A missing label can exist on the real host. No host can change its OS.
         compatible |= matches!(result, Ok(_) | Err(CompileError::MissingLabel { .. }));
         if let Err(error) = result {
             match classify_save_error(error) {

@@ -146,6 +146,7 @@ Each automated test refers to its criterion ID in its name or in a comment.
 | AC-PF-12 | FR-PF-07, FR-PF-05 | Import an incorrect document. **Expected:** an unknown field, duplicate key, alias, excessive depth or second document stops the import. The CP limits the request before the parse. The checks refuse a profile without a possible target, an empty retention rule and an invalid check fraction. | A |
 | AC-PF-13 | FR-PF-07, FR-HK-12 | Import a profile with a script and a secret parameter. **Expected:** a Viewer cannot import. The CP refuses the whole document for an Operator. An Admin can read the code and confirm it before the save. A change to the scripts or parameters cancels the confirmation. The document contains no secret identifier. | A |
 | AC-PF-14 | FR-PF-13 | Copy a prompt with and without the script write right. Copy the errors of a document with a canary value. **Expected:** the examples pass the import check. The prompt has no role names. Only the prompt with the script write right shows how to write scripts. The errors give the location when available. They contain no canary value. | A |
+| AC-PF-15 | FR-PF-14, FR-PF-05 | Save a profile with Windows paths only and VSS. Then save a profile with paths for all systems and VSS. **Expected:** the first save gives no warning. The second save gives a VSS warning for Linux and for macOS. The plan editor does not let a person select a Linux host for the first profile. | A |
 
 ## 8. Scheduler and queue
 

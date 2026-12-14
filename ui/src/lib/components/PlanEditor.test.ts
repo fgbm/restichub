@@ -310,6 +310,25 @@ describe('the plan page', () => {
 		expect(screen.getByText(/Its path is on the host nas-01 only/)).toBeInTheDocument();
 	});
 
+	it('ac_pf_15 does not let a person select a host of another system', async () => {
+		mocks.listProfiles.mockResolvedValue([
+			{ id: 'p_1', name: 'win-files', paths: { windows: ['C:\\Data'] }, retention: null }
+		]);
+		mocks.listAgents.mockResolvedValue([
+			agent('a_1', 'win-fs01'),
+			{ ...agent('a_3', 'db-01'), os: 'linux' }
+		]);
+		const user = userEvent.setup();
+		render(PlanEditor);
+
+		await pickProfile(user, 'win-files');
+		await openHosts(user);
+		const linux = optionOf('db-01');
+		expect(linux).toHaveAttribute('data-disabled');
+		expect(linux).toHaveAccessibleDescription(/The profile is for Windows only/);
+		expect(optionOf('win-fs01')).not.toHaveAttribute('data-disabled');
+	});
+
 	it('ac_rp_07 keeps the host of a stored plan on another host and shows the error', async () => {
 		mocks.listAgents.mockResolvedValue([agent('a_1', 'win-fs01'), agent('a_3', 'nas-01')]);
 		mocks.listRepositories.mockResolvedValue([

@@ -200,7 +200,7 @@ describe('Profile editor copy', () => {
 
 describe('Profile editor save warnings', () => {
 	const warnings = [
-		{ field: 'paths', reason: 'empty', os: 'windows' },
+		{ field: 'options.use_fs_snapshot', reason: 'unsupported', os: 'linux' },
 		{ field: 'tags[0]', reason: 'unknown' }
 	];
 
@@ -219,7 +219,7 @@ describe('Profile editor save warnings', () => {
 		const opened = render(ProfileEditor, { profileId: 'p_1' });
 		await screen.findByRole('heading', { level: 1, name: 'db-nightly' });
 		expect(screen.getByText('The profile is saved with warnings.')).toBeInTheDocument();
-		expect(screen.getByText(/The profile has no paths for Windows/)).toBeInTheDocument();
+		expect(screen.getByText(/VSS is not available on Linux/)).toBeInTheDocument();
 		expect(screen.getByText(/The section "Tags" uses a host label/)).toBeInTheDocument();
 		opened.unmount();
 
@@ -351,6 +351,7 @@ describe('Profile editor scripts', () => {
 		const u = user();
 		render(ProfileEditor);
 		await u.type(await screen.findByLabelText(/^Profile/), 'new');
+		await u.selectOptions(screen.getByLabelText('System'), 'several');
 		await u.type(screen.getByLabelText(/^All systems/), '/srv');
 		await u.click(
 			screen.getByRole('switch', { name: 'Turn on the section "Scripts on the host"' })
@@ -486,6 +487,7 @@ describe('Profile editor sections', () => {
 		render(ProfileEditor);
 		await screen.findByLabelText(/^Profile/);
 		await u.type(screen.getByLabelText(/^Profile/), 'draft-profile');
+		await u.selectOptions(screen.getByLabelText('System'), 'several');
 		await u.type(screen.getByLabelText(/^All systems/), '/srv');
 		await u.click(screen.getByRole('button', { name: 'Restic commands' }));
 		await waitFor(() => expect(mocks.previewProfile).toHaveBeenCalledTimes(1));
@@ -546,6 +548,7 @@ describe('Profile editor sections', () => {
 		render(ProfileEditor);
 		await screen.findByLabelText(/^Profile/);
 		await u.type(screen.getByLabelText(/^Profile/), 'draft-profile');
+		await u.selectOptions(screen.getByLabelText('System'), 'several');
 		await u.type(screen.getByLabelText(/^All systems/), '/srv');
 		await u.click(screen.getByRole('button', { name: 'Restic commands' }));
 		await waitFor(() => expect(mocks.previewProfile).toHaveBeenCalledTimes(1));
@@ -618,6 +621,7 @@ describe('Profile editor sections', () => {
 		await screen.findByLabelText(/^Profile/);
 		expect(document.querySelector<HTMLInputElement>('#profile-name')?.value).toBe('');
 
+		await u.selectOptions(screen.getByLabelText('System'), 'several');
 		const paths = document.querySelector<HTMLTextAreaElement>('#profile-paths-all');
 		await u.type(paths as HTMLTextAreaElement, '/srv');
 		await u.click(screen.getByRole('button', { name: 'Restic commands' }));
