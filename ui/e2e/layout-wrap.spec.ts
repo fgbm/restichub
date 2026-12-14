@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openTabAt } from './shell';
 
 // Dates, relative times, statuses and durations stay on one line at the common desktop widths.
 // The check reads the line boxes of each element, so a wrapped value shows as two rectangles.
@@ -72,8 +73,12 @@ for (const width of [1440, 1280]) {
 		await signIn(page);
 		for (const path of SCREENS) {
 			// A reload drops the mock session, so the test follows the links of the shell.
-			if (path.startsWith('/settings/')) await page.locator('a[href="/settings"]').first().click();
-			await page.locator(`a[href="${path}"]`).first().click();
+			if (path.startsWith('/settings/')) {
+				await openTabAt(page, '/settings');
+				await page.locator(`nav.subnav a[href="${path}"]`).click();
+			} else {
+				await openTabAt(page, path);
+			}
 			// A list may add its default filter to the address, such as the open alerts.
 			await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/' : path}(\\?.*)?$`));
 			await page.getByRole('heading', { level: 1 }).waitFor();
