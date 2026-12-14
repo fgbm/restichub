@@ -129,22 +129,39 @@ impl ControlPlane {
     }
 
     async fn get(&self, file: &str, max_bytes: usize) -> Result<Vec<u8>> {
-        self.download(&format!("restic/{file}"), max_bytes).await
+        let url = format!("{}/download/restic/{file}", self.origin);
+        self.fetch_file(
+            &url,
+            file,
+            max_bytes,
+            "; update the control plane or give --restic-source github",
+        )
+        .await
     }
 
     pub(crate) async fn download(&self, file: &str, max_bytes: usize) -> Result<Vec<u8>> {
         let url = format!("{}/download/{file}", self.origin);
+        self.fetch_file(&url, file, max_bytes, "").await
+    }
+
+    async fn fetch_file(
+        &self,
+        url: &str,
+        file: &str,
+        max_bytes: usize,
+        hint: &str,
+    ) -> Result<Vec<u8>> {
         let deadline = Instant::now() + BUSY_BUDGET;
         loop {
             let response = self
                 .client
-                .get(&url, "application/octet-stream", max_bytes)
+                .get(url, "application/octet-stream", max_bytes)
                 .await
                 .with_context(|| format!("cannot download {file}"))?;
             match response.status {
                 200 if !response.body.is_empty() => return Ok(response.body),
                 // The agent listener of a control plane without the files answers with an empty body.
-                200 | 404 => bail!("the control plane does not offer {file}"),
+                200 | 404 => bail!("the control plane does not offer {file}{hint}"),
                 429 | 503 if Instant::now() < deadline => {
                     let wait = response
                         .headers
