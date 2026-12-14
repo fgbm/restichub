@@ -41,11 +41,15 @@ archives=(
 )
 agents=(linux-amd64.tar.gz linux-arm64.tar.gz windows-amd64.zip)
 scripts=(agent-install.sh agent-install.ps1)
+updates=(linux-x86_64:linux-amd64.tar.gz linux-aarch64:linux-arm64.tar.gz windows-x86_64:windows-amd64.zip)
 
 {
   printf '%s\n' "${scripts[@]}" restic restic/LICENSE restic/SHA256SUMS restic/SHA256SUMS.asc
   printf 'restichub-agent-%s\n' "${agents[@]}"
   printf 'restic/%s\n' "${archives[@]}"
+  for update in "${updates[@]}"; do
+    printf 'agent-update-%s\nagent-update-%s.sig\n' "${update%%:*}" "${update%%:*}"
+  done
 } | LC_ALL=C sort > "$work/expected"
 (cd "$work/files" && find . -mindepth 1 -printf '%P\n') | LC_ALL=C sort > "$work/found"
 diff -u "$work/expected" "$work/found" || fail "the files differ from the expected list"
@@ -59,6 +63,14 @@ for name in "${agents[@]}"; do
 done
 for name in "${scripts[@]}"; do
   cmp "$here/$name" "$work/files/$name" || fail "$name differs from the source file"
+done
+for update in "${updates[@]}"; do
+  name="agent-update-${update%%:*}"
+  package="$packages/restichub-agent-${version}-${update#*:}"
+  case "$package" in
+    *.zip) unzip -p "$package" restichub-agent.exe ;;
+    *) tar -xOzf "$package" restichub-agent ;;
+  esac | cmp - "$work/files/$name" || fail "$name differs from the agent in the release package"
 done
 
 export GNUPGHOME="$work/gnupg"
