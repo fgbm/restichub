@@ -1057,6 +1057,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/profiles/import/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Checks a YAML document for a new profile.
+         * @description Returns a draft without a database write or a job. Only an Admin can import scripts. The profile uses the fields of a new profile. It cannot contain template identifiers, secret references or hooks.
+         */
+        post: operations["validate_profile_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profiles/preview": {
         parameters: {
             query?: never;
@@ -3261,12 +3281,22 @@ export interface components {
             /** @description In snake_case. */
             code: components["schemas"]["ErrorCode"];
             /**
+             * Format: int64
+             * @description Starts at 1 in the YAML document.
+             */
+            column?: number | null;
+            /**
              * @description The name of the repository that holds the location; only `repository_location_taken` sets
              *     it.
              */
             existing_name?: string | null;
             /** @description Set by `invalid_argument`, `username_taken` and `email_taken`. */
             field?: string | null;
+            /**
+             * Format: int64
+             * @description Starts at 1 in the YAML document.
+             */
+            line?: number | null;
             /**
              * @description Only a validation refusal sets it: `parameter_missing`, `parameter_kind_mismatch`,
              *     `parameter_not_declared` and `parameter_needs_default` (FR-PF-05, FR-PF-11); the last two
@@ -3280,6 +3310,26 @@ export interface components {
             status: number;
             title: string;
             type: string;
+        };
+        ProfileImportDraft: {
+            check?: components["schemas"]["CheckOptions"] | null;
+            exclude_files: string[];
+            excludes: string[];
+            name: string;
+            options: components["schemas"]["BackupOptions"];
+            parameters: components["schemas"]["ParameterDefView"][];
+            paths: components["schemas"]["ProfilePaths"];
+            retention?: components["schemas"]["Retention"] | null;
+            scripts: components["schemas"]["ScriptDef"][];
+            tags: string[];
+        };
+        ProfileImportRequest: {
+            /** @description One UTF-8 document in the restichub/profile/v1 format. */
+            yaml: string;
+        };
+        ProfileImportResponse: {
+            profile: components["schemas"]["ProfileImportDraft"];
+            warnings: components["schemas"]["ProfileWarning"][];
         };
         ProfileListResponse: {
             items: components["schemas"]["ProfileView"][];
@@ -8123,6 +8173,66 @@ export interface operations {
             };
             /** @description The role is not sufficient. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    validate_profile_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The draft and its warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileImportResponse"];
+                };
+            };
+            /** @description The document or a field is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The request is not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The role is not sufficient. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The request exceeds 3 MiB. */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

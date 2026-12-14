@@ -108,6 +108,7 @@ export default defineConfig({
 					]),
 					subgroup('Everyday tasks', 'Текущие задачи', [
 						'guides/jobs',
+						'guides/import-profile',
 						'guides/profile-parameters',
 						'guides/restore',
 						'guides/scripts',

@@ -39,13 +39,17 @@ pub fn save_warnings(profile: &ValidatedProfile) -> Result<Vec<ProfileWarning>, 
     compiler_profile.scripts.clear();
     let mut warnings = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
+    let mut compatible = false;
     for os in [
         OperatingSystem::Linux,
         OperatingSystem::Windows,
         OperatingSystem::Macos,
     ] {
         let target = synthetic_target(os, &profile.parameters);
-        if let Err(error) = compile(&compiler_profile, None, &target) {
+        let result = compile(&compiler_profile, None, &target);
+        // A missing label can exist on the real host. No host can supply paths or change its OS.
+        compatible |= matches!(result, Ok(_) | Err(CompileError::MissingLabel { .. }));
+        if let Err(error) = result {
             match classify_save_error(error) {
                 SaveOutcome::Refusal(api) => return Err(api),
                 SaveOutcome::Warning(warning) => {
@@ -60,6 +64,9 @@ pub fn save_warnings(profile: &ValidatedProfile) -> Result<Vec<ProfileWarning>, 
                 }
             }
         }
+    }
+    if !compatible {
+        return Err(ApiError::invalid_field("paths", Reason::NoCompatibleOs));
     }
     Ok(warnings)
 }

@@ -517,7 +517,7 @@ fn is_lower_hex(byte: u8) -> bool {
 
 /// Returns true for a keep-within duration: one or more digit groups, each
 /// followed by a unit of `y`, `m`, `w`, `d` or `h`.
-fn is_keep_within(value: &str) -> bool {
+pub fn is_keep_within(value: &str) -> bool {
     let bytes = value.as_bytes();
     let mut index = 0;
     while index < bytes.len() {

@@ -315,6 +315,17 @@ fn validate_retention(retention: Retention) -> Result<Retention, ApiError> {
     }
     let keep_tags = validate_tags("retention.keep_tags", retention.keep_tags)?;
     ensure_count("retention.keep_tags", keep_tags.len(), MAX_RETENTION_LIST)?;
+    if retention.keep_last == 0
+        && retention.keep_hourly == 0
+        && retention.keep_daily == 0
+        && retention.keep_weekly == 0
+        && retention.keep_monthly == 0
+        && retention.keep_yearly == 0
+        && retention.keep_within.is_empty()
+        && keep_tags.is_empty()
+    {
+        return Err(ApiError::invalid_field("retention", Reason::Empty));
+    }
     // The maintenance step of a profile covers every agent of its plans, so a host name that
     // depends on one agent has no single meaning (ADR-0034).
     if retention.filter.hosts.iter().any(|host| host.contains('{')) {
@@ -371,24 +382,22 @@ fn validate_check(check: CheckOptions) -> Result<CheckOptions, ApiError> {
 
 /// A restic duration, for example `30d`, `2w` or `1y2m3d4h`.
 fn is_duration(value: &str) -> bool {
-    let mut digits = false;
-    for character in value.chars() {
-        if character.is_ascii_digit() {
-            digits = true;
-        } else if !matches!(character, 'y' | 'm' | 'd' | 'h' | 'w') {
-            return false;
-        }
-    }
-    digits
+    !value.bytes().any(|b| b.is_ascii_uppercase())
+        && restichub_proto::validate::is_keep_within(value)
 }
 
 /// The `read-data-subset` form: `N%` or `N/M` (FR-PF-01).
 fn is_read_data_subset(value: &str) -> bool {
+    let number = |s: &str| {
+        s.parse::<u32>()
+            .ok()
+            .filter(|&n| n > 0 && s.bytes().all(|b| b.is_ascii_digit()))
+    };
     if let Some(percent) = value.strip_suffix('%') {
-        return percent.parse::<u32>().is_ok();
+        return number(percent).is_some_and(|percent| percent <= 100);
     }
-    match value.split_once('/') {
-        Some((part, total)) => part.parse::<u32>().is_ok() && total.parse::<u32>().is_ok(),
-        None => false,
-    }
+    value
+        .split_once('/')
+        .and_then(|(part, total)| number(part).zip(number(total)))
+        .is_some_and(|(part, total)| part <= total)
 }
