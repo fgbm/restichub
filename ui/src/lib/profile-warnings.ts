@@ -53,9 +53,6 @@ export function profileSectionTitle(field: string): string | undefined {
 
 export function warningText(warning: ProfileWarning): string {
 	const os = warning.os ? t(OS_NAMES[warning.os]) : '';
-	if (warning.field === 'paths' && warning.reason === 'empty') {
-		return t('profiles.warning.noPaths', { os });
-	}
 	if (warning.field === 'options.use_fs_snapshot' && warning.reason === 'unsupported') {
 		return t('profiles.warning.vss', { os });
 	}

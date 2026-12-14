@@ -15,10 +15,10 @@ The profile editor is one page. Select "Add profile" on the "Profiles" screen, o
 |---|---|
 | Main | The name of the profile. The name is how you find the profile in the list and in plans. A name is any text of 1 to 100 characters, with letters of any script, spaces and emoji. It is unique in the tenant, and the letter case does not matter. |
 | Parameters | The names and the kinds of the values that a host or a plan sets, for example a mount point or a password. See [Profile parameters](/restichub/concepts/profile-parameters/). |
-| What to back up | One path in each line. The paths for "All systems" apply on every host. The other paths apply only on their own system (Windows, Linux or macOS). |
+| What to back up | The "System" of the profile and its paths, one path in each line. For Windows, Linux or macOS, the field "Paths" holds the paths of that system. For "Several systems", the paths for "All systems" apply on every host, and the other paths apply only on their own system. See [The systems of a profile](#the-systems-of-a-profile). |
 | Exclusions | Patterns such as `*.tmp`, or paths. One entry in each line. Under "More" you can give a file on the host with a list of patterns ("Exclude list file on the host"). |
 | Tags | The tags of the snapshots of this profile. The retention rules and the searches use them. Type a tag and press Enter, or separate tags with a comma or a space. Each tag becomes a chip. Select the cross on a chip to remove the tag. |
-| Backup options | VSS (Windows only), which passes `--use-fs-snapshot`. "Stay on one file system" (`--one-file-system`). "Exclude cache directories" that hold a `CACHEDIR.TAG` file (`--exclude-caches`). "Upload limit (KiB/s)" and "Download limit (KiB/s)" (`--limit-upload`, `--limit-download`). "Low priority", which starts the backup and the `forget` step with a lower CPU priority, and on Linux with a lower disk priority. See [Bandwidth and priority](/restichub/concepts/agent-jobs/#bandwidth-and-priority). |
+| Backup options | VSS, only in a Windows profile, which passes `--use-fs-snapshot`. "Stay on one file system" (`--one-file-system`). "Exclude cache directories" that hold a `CACHEDIR.TAG` file (`--exclude-caches`). "Upload limit (KiB/s)" and "Download limit (KiB/s)" (`--limit-upload`, `--limit-download`). "Low priority", which starts the backup and the `forget` step with a lower CPU priority, and on Linux with a lower disk priority. See [Bandwidth and priority](/restichub/concepts/agent-jobs/#bandwidth-and-priority). |
 | Retention | The rules that decide which snapshots stay. See the section below. |
 | Repository check | The options of the `check` step. The check is a maintenance step: the maintenance host runs it in its own job, on the check schedule of the repository. It does not run in a backup job. Without a "Read-data subset", the check reads the repository structure only. This is fast. A share such as `5%` or `1/10` reads that part of the data. A larger share takes more time and traffic. See [Repositories](/restichub/concepts/repositories/#maintenance). |
 | Scripts on the host | Scripts before and after the backup. See [Server scripts](/restichub/guides/scripts/). |
@@ -29,6 +29,17 @@ A profile has no hooks. Use [server scripts](/restichub/guides/scripts/) to run 
 :::note
 restic can leave a file out of a VSS snapshot when another program holds the file open with an exclusive lock. The snapshot then lacks the file, and the backup job ends with warnings (`succeeded_with_warnings`). The log of the step names the file. Stop the program before the backup to get a complete copy.
 :::
+
+## The systems of a profile
+
+The systems of a profile are the operating systems that have paths in it. A path for "All systems" applies on each system. A path for Windows, Linux or macOS applies only on that system. The profile stores no other mark of its system: the editor gets the "System" from the paths.
+
+- A new profile starts without a system. Select the system, and then enter the paths.
+- When you change one system to another, the paths move to the new system.
+- A profile of several systems can become a profile of one system only when the other systems have no paths. The paths for "All systems" then join the paths of that system.
+- VSS is available only in a Windows profile. If a profile of another system has VSS, the editor shows the option until you clear it.
+
+The control plane checks a profile only for its systems when you save it. A plan and the "Restic commands" panel let you select only a host of these systems. The list of profiles and the profile field of a plan show the systems of each profile.
 
 The paths, the exclusions, the exclude files and the tags hold variables such as `{{hostname}}` and `{{param.<name>}}`. The profile editor lists them when you type `{{`. See [Template variables](/restichub/reference/variables/).
 

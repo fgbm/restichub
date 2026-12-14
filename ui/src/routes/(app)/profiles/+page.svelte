@@ -13,6 +13,7 @@
 	import { plural } from '#lib/list-format.ts';
 	import { profileParameterNames, profilePathText, profileRetention } from '#lib/profile-picker.ts';
 	import { parameterChip } from '#lib/parameters.ts';
+	import { systemsText } from '#lib/profile-system.ts';
 	import { getSession } from '#lib/stores/session.svelte.ts';
 	import { pushToast } from '#lib/stores/toasts.svelte.ts';
 	import { fromRefusal, fromUsage, type BlockedView } from '#lib/delete-check.ts';
@@ -111,6 +112,7 @@
 		const chip = parameterChip(profile.parameters ?? []);
 		return [
 			chip ? { text: chip, icon: 'braces' as const, title: t('parameters.chipTitle') } : null,
+			systemsText(profile.paths),
 			{ text: profilePathText(profile), mono: true },
 			profileRetention(profile),
 			count > 0 ? plural('profiles.plans', count) : t('profiles.noPlans')

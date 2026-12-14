@@ -37,6 +37,7 @@ test('the profiles screen creates, previews, edits and deletes a profile', async
 	await expect(breadcrumb(page)).toContainText('Profiles');
 	await expect(breadcrumb(page)).toContainText('New profile');
 	await page.locator('#profile-name').fill('web-daily');
+	await page.locator('#profile-system').selectOption('several');
 	await page.locator('#profile-paths-all').fill('/srv');
 	await page.locator('#profile-paths-linux').fill('/etc');
 	await page.getByRole('switch', { name: 'Turn on the section "Tags"' }).click();
@@ -116,9 +117,13 @@ test('fr_pf_05_a_new_profile_with_warnings_opens_under_its_name', async ({ page 
 	await openProfiles(page);
 	await page.getByRole('button', { name: 'Add profile' }).click();
 	await page.locator('#profile-name').fill('vss-demo');
-	await page.locator('#profile-paths-all').fill('C:\\Data');
+	await page.locator('#profile-system').selectOption('windows');
+	await page.locator('#profile-paths-windows').fill('C:\\Data');
 	await page.getByRole('switch', { name: 'Turn on the section "Backup options"' }).click();
 	await page.getByLabel('Use a file system snapshot (VSS)').check();
+	// VSS stays visible in a profile of several systems, and Linux paths give a warning (AC-PF-15).
+	await page.locator('#profile-system').selectOption('several');
+	await page.locator('#profile-paths-linux').fill('/srv');
 	await page.getByRole('button', { name: 'Save' }).click();
 
 	await expect(page.getByRole('heading', { level: 1, name: 'vss-demo' })).toBeVisible();
@@ -142,9 +147,14 @@ test('the notice of a save at the end of a long page scrolls into the window', a
 	await openProfiles(page);
 	await page.getByRole('link', { name: 'web-daily' }).click();
 	await page.getByRole('button', { name: 'Expand all' }).click();
+	// VSS with Linux paths gives a warning: turn it on in a Windows profile, then add Linux paths.
+	await page.locator('#profile-paths-linux').fill('');
+	await page.locator('#profile-system').selectOption('windows');
 	const options = page.getByRole('switch', { name: 'Turn on the section "Backup options"' });
 	if (!(await options.isChecked())) await options.click();
 	await page.getByLabel('Use a file system snapshot (VSS)').check();
+	await page.locator('#profile-system').selectOption('several');
+	await page.locator('#profile-paths-linux').fill('/etc');
 	await page.mouse.move(400, 400);
 	await page.mouse.wheel(0, 20_000);
 	const heading = page.getByRole('heading', { level: 1, name: 'web-daily' });
@@ -190,7 +200,8 @@ test('the limits section creates and edits a profile with the job limits', async
 	await page.getByRole('button', { name: 'Add profile' }).click();
 
 	await page.locator('#profile-name').fill('limits-demo');
-	await page.locator('#profile-paths-all').fill('/srv');
+	await page.locator('#profile-system').selectOption('linux');
+	await page.locator('#profile-paths-linux').fill('/srv');
 	await page.getByRole('button', { name: /^Run limits/ }).click();
 	// The fields start with the defaults of the server.
 	await expect(page.locator('#profile-stall-timeout')).toHaveValue('60');

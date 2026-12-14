@@ -116,7 +116,7 @@ test('ac_ui_10 a section of the profile editor stays closed in the next record',
 	await open(page, 'Profiles');
 	await page.getByRole('button', { name: 'Add profile' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'New profile' })).toBeVisible();
-	const paths = page.locator('#profile-paths-all');
+	const paths = page.locator('#profile-system');
 	await expect(paths).toBeVisible();
 	await page.getByRole('button', { name: 'Collapse all' }).click();
 	await expect(paths).toBeHidden();
@@ -125,5 +125,5 @@ test('ac_ui_10 a section of the profile editor stays closed in the next record',
 	await open(page, 'Profiles');
 	await page.getByRole('button', { name: 'Add profile' }).click();
 	await expect(page.getByRole('button', { name: 'Expand all' })).toBeVisible();
-	await expect(page.locator('#profile-paths-all')).toBeHidden();
+	await expect(page.locator('#profile-system')).toBeHidden();
 });

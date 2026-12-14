@@ -46,6 +46,19 @@ impl ProfilePaths {
         }
         paths
     }
+
+    /// The operating systems that the profile serves: those with at least one path (FR-PF-14).
+    #[must_use]
+    pub fn systems(&self) -> Vec<OperatingSystem> {
+        [
+            OperatingSystem::Linux,
+            OperatingSystem::Windows,
+            OperatingSystem::Macos,
+        ]
+        .into_iter()
+        .filter(|os| !self.for_os(*os).is_empty())
+        .collect()
+    }
 }
 
 /// Backup options (FR-PF-01).

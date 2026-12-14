@@ -153,15 +153,13 @@ function pathsForOs(
 	return [...(paths.all ?? []), ...extra];
 }
 
-/// The save-time warnings of the mock (FR-PF-05). The VSS flag is a warning for a non-Windows
-/// target, not a refusal.
+/// The save-time warnings of the mock (FR-PF-05, FR-PF-14). The VSS flag is a warning for a
+/// non-Windows system that has paths, not a refusal.
 function warningsFor(profile: Profile): { field: string; reason: string; os?: string }[] {
-	const warnings: { field: string; reason: string; os?: string }[] = [];
-	if (profile.options?.use_fs_snapshot) {
-		warnings.push({ field: 'options.use_fs_snapshot', reason: 'unsupported', os: 'linux' });
-		warnings.push({ field: 'options.use_fs_snapshot', reason: 'unsupported', os: 'macos' });
-	}
-	return warnings;
+	if (!profile.options?.use_fs_snapshot) return [];
+	return ['linux', 'macos']
+		.filter((os) => pathsForOs(profile, os).length > 0)
+		.map((os) => ({ field: 'options.use_fs_snapshot', reason: 'unsupported', os }));
 }
 
 /// A problem error that the UI reads as an API problem, the way the HTTP client does.

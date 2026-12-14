@@ -18,6 +18,8 @@ import { draftOf, newKey, scriptOf } from '#lib/scripts.ts';
 import type { ScriptDraft } from '#lib/scripts.ts';
 import { usageOf } from '#lib/parameters.ts';
 import type { ParameterUsage, UsageSource } from '#lib/parameters.ts';
+import { SYSTEMS, systemChoice } from '#lib/profile-system.ts';
+import type { ProfileSystem, SystemChoice } from '#lib/profile-system.ts';
 
 export type SectionKey = 'excludes' | 'tags' | 'options' | 'retention' | 'check' | 'scripts';
 export type RuleKey =
@@ -36,6 +38,8 @@ export interface ProfileParameterDraft {
 
 export interface ProfileDraft {
 	name: string;
+	/** Never sent: the paths decide the systems (FR-PF-14). */
+	system: SystemChoice;
 	pathsAll: string;
 	pathsWindows: string;
 	pathsLinux: string;
@@ -156,6 +160,7 @@ function joinLines(values: string[] | undefined): string {
 export function emptyDraft(defaults?: JobLimitDefaults): ProfileDraft {
 	return {
 		name: '',
+		system: '',
 		pathsAll: '',
 		pathsWindows: '',
 		pathsLinux: '',
@@ -207,6 +212,7 @@ export function draftFromProfile(profile: ProfileImportDraft): ProfileDraft {
 	draft.pathsWindows = joinLines(profile.paths?.windows);
 	draft.pathsLinux = joinLines(profile.paths?.linux);
 	draft.pathsMacos = joinLines(profile.paths?.macos);
+	draft.system = systemChoice(profile.paths);
 	draft.excludes = joinLines(profile.excludes);
 	draft.excludeFiles = joinLines(profile.exclude_files);
 	draft.tags = [...profile.tags];
@@ -267,6 +273,48 @@ export function draftFromProfile(profile: ProfileImportDraft): ProfileDraft {
 	return draft;
 }
 
+export const PATH_FIELDS = {
+	windows: 'pathsWindows',
+	linux: 'pathsLinux',
+	macos: 'pathsMacos'
+} as const satisfies Record<ProfileSystem, keyof ProfileDraft>;
+
+export function draftPaths(draft: ProfileDraft): Record<'all' | ProfileSystem, string[]> {
+	return {
+		all: splitLines(draft.pathsAll),
+		windows: splitLines(draft.pathsWindows),
+		linux: splitLines(draft.pathsLinux),
+		macos: splitLines(draft.pathsMacos)
+	};
+}
+
+/** A profile of several systems becomes a profile of one only when the others have no paths. */
+export function lockedSystems(draft: ProfileDraft): ProfileSystem[] {
+	if (draft.system !== 'several') return [];
+	return SYSTEMS.filter((target) =>
+		SYSTEMS.some((other) => other !== target && draft[PATH_FIELDS[other]].trim() !== '')
+	);
+}
+
+/**
+ * The draft for another system choice. The paths of one system move to the new system; the paths
+ * for all systems join the list of the one system that a profile of several systems keeps.
+ */
+export function withSystem(draft: ProfileDraft, next: SystemChoice): ProfileDraft {
+	const previous = draft.system;
+	const result = { ...draft, system: next };
+	if (previous === next || next === 'several' || next === '') return result;
+	const target = PATH_FIELDS[next];
+	if (previous === 'several') {
+		result[target] = [draft.pathsAll, draft[target]].filter((text) => text.trim()).join('\n');
+		result.pathsAll = '';
+	} else if (previous !== '') {
+		result[target] = draft[PATH_FIELDS[previous]];
+		result[PATH_FIELDS[previous]] = '';
+	}
+	return result;
+}
+
 function groupByOf(draft: ProfileDraft): GroupBy[] {
 	const keys: GroupBy[] = [];
 	if (draft.groupByHost) keys.push('host');
@@ -285,12 +333,7 @@ export function settingsOf(
 ) {
 	const on = draft.enabled;
 	return {
-		paths: {
-			all: splitLines(draft.pathsAll),
-			windows: splitLines(draft.pathsWindows),
-			linux: splitLines(draft.pathsLinux),
-			macos: splitLines(draft.pathsMacos)
-		},
+		paths: draftPaths(draft),
 		excludes: on.excludes ? splitLines(draft.excludes) : [],
 		exclude_files: on.excludes ? splitLines(draft.excludeFiles) : [],
 		tags: on.tags ? draft.tags : [],

@@ -750,6 +750,10 @@ export const ru: Record<MessageKey, string> = {
 	'profiles.pathsWindows': 'Windows',
 	'profiles.pathsLinux': 'Linux',
 	'profiles.pathsMacos': 'macOS',
+	'profiles.system.choose': 'Выберите систему',
+	'profiles.system.several': 'Несколько систем',
+	'profiles.system.all': 'Все системы',
+	'profiles.system.hostReason': 'Профиль только для {systems}',
 	'profiles.excludes': 'Шаблоны',
 	'profiles.excludeFiles': 'Файл со списком исключений на хосте',
 	'profiles.tags': 'Теги',
@@ -785,8 +789,6 @@ export const ru: Record<MessageKey, string> = {
 	'profiles.warningsTitle': 'Профиль сохранён с предупреждениями.',
 	'profiles.planWarningsTitle': 'Профиль сохранён, но задания этих планов завершатся ошибкой.',
 	'profiles.mismatch.noPaths': 'В профиле нет путей для ОС хоста.',
-	'profiles.warning.noPaths':
-		'Для {os} пути не заданы. На хосте с {os} копирование завершится ошибкой.',
 	'profiles.warning.vss': 'VSS недоступен на {os}. На хосте с {os} копирование завершится ошибкой.',
 	'profiles.warning.label':
 		'В разделе «{section}» используется метка хоста. На хосте без этой метки задание завершится ошибкой.',
@@ -2004,8 +2006,13 @@ export const ru: Record<MessageKey, string> = {
 	'pe.section.check': 'Проверка репозитория',
 	'pe.section.scripts': 'Скрипты на хосте',
 	'pe.section.limits': 'Лимиты выполнения',
-	'pe.paths.lead':
-		'Что копировать. По одному пути в строке. Пути «Для всех систем» берутся на любом хосте, остальные только на своей системе.',
+	'pe.paths.lead': 'Что копировать. По одному пути в строке.',
+	'pe.paths.single': 'Пути',
+	'pe.system.label': 'Система',
+	'pe.system.helpNone': 'На хостах какой системы выполняется профиль.',
+	'pe.system.helpOne': 'Профиль выполняется только на хостах {system}.',
+	'pe.system.helpSeveral':
+		'Пути «Все системы» берутся на любом хосте, остальные — только на своей системе. Одну систему можно выбрать, когда пути заданы только для неё.',
 	'pe.excludes.lead': 'Что не копировать. По одной записи в строке.',
 	'pe.excludes.filesHelp':
 		'Путь к файлу на хосте, где лежит список шаблонов. restic --exclude-file.',
@@ -2014,7 +2021,9 @@ export const ru: Record<MessageKey, string> = {
 	'pe.tags.lead': 'Метки снимков этого профиля. По ним снимки ищут и отбирают правила хранения.',
 	'pe.tags.help': 'После каждого тега нажмите Enter, запятую или пробел.',
 	'pe.tags.placeholder': 'Добавьте тег и нажмите Enter',
-	'pe.options.vssHelp': 'Только Windows: копия согласованного снимка тома.',
+	'pe.options.vssHelp': 'Копия согласованного снимка тома.',
+	'pe.options.vssOtherSystem':
+		'VSS работает только в профиле Windows. Выключите VSS или выберите систему Windows в разделе «Что копировать».',
 	'pe.options.oneFsHelp': 'Подключённые тома внутри путей пропускаются.',
 	'pe.options.cachesHelp': 'Пропускаются каталоги с файлом CACHEDIR.TAG.',
 	'pe.options.lowPriorityHelp':
@@ -2656,9 +2665,9 @@ export const ru: Record<MessageKey, string> = {
 	'pi.prompt.intro':
 		'Собери один профиль ResticHub. Уточни недостающие ОС, каталоги, условия запуска и поведение при ошибках. Не запрашивай секреты. Если задачу нельзя выразить, объясни почему. Когда задача ясна, верни только один документ YAML без Markdown. При исправлении верни документ целиком.',
 	'pi.prompt.fields':
-		'В корне format: restichub/profile/v1 и объект profile. В profile допустимы только следующие поля.\n• name — имя до 100 символов.\n• paths — объект со списками абсолютных путей по ключам linux, windows, macos или all. Нужен хотя бы один путь. Пути и шаблоны пиши в одинарных кавычках.\n• excludes, exclude_files, tags — списки строк. В тегах нельзя использовать запятую и префикс restichub-.\n• parameters — список объявлений с name, kind (text или secret), required и необязательным description. Имена уникальны и соответствуют ^[a-z][a-z0-9_]{0,63}$. Используй required: true, если нет согласованного текстового default_value. Для secret запрещено задавать значение или default_value. Подстановка {{param.site}} разрешена только для text в paths, excludes, exclude_files и tags. Корень пути задай явно.\n• options — булевы one_file_system, exclude_caches, use_fs_snapshot (только Windows), priority (normal или low), целые limit_upload_kib и limit_download_kib в КиБ/с, stall_timeout_minutes (5–10080), max_duration_minutes (0–43200).\n• retention — только по явной просьбе. Положительные целые keep_last, keep_hourly, keep_daily, keep_weekly, keep_monthly, keep_yearly или строка keep_within вида `30d`.\n• check — только по запросу. read_data_subset — строка с целым процентом от `1%` до `100%` или номером группы `n/t`, где 1 ≤ n ≤ t.',
+		'В корне format: restichub/profile/v1 и объект profile. В profile допустимы только следующие поля.\n• name — имя до 100 символов.\n• paths — объект со списками абсолютных путей по ключам linux, windows, macos или all. Нужен хотя бы один путь. Профиль выполняется только на системах, для которых есть пути. Для профиля одной системы клади пути только под ключ этой системы. Ключ all используй только для пути, одинакового на всех системах, например для пути из текстового параметра. Пути и шаблоны пиши в одинарных кавычках.\n• excludes, exclude_files, tags — списки строк. В тегах нельзя использовать запятую и префикс restichub-.\n• parameters — список объявлений с name, kind (text или secret), required и необязательным description. Имена уникальны и соответствуют ^[a-z][a-z0-9_]{0,63}$. Используй required: true, если нет согласованного текстового default_value. Для secret запрещено задавать значение или default_value. Подстановка {{param.site}} разрешена только для text в paths, excludes, exclude_files и tags. Корень пути задай явно.\n• options — булевы one_file_system, exclude_caches, use_fs_snapshot (только для профиля, у которого все пути под windows), priority (normal или low), целые limit_upload_kib и limit_download_kib в КиБ/с, stall_timeout_minutes (5–10080), max_duration_minutes (0–43200).\n• retention — только по явной просьбе. Положительные целые keep_last, keep_hourly, keep_daily, keep_weekly, keep_monthly, keep_yearly или строка keep_within вида `30d`.\n• check — только по запросу. read_data_subset — строка с целым процентом от `1%` до `100%` или номером группы `n/t`, где 1 ≤ n ≤ t.',
 	'pi.prompt.scripts':
-		'• scripts — только по задаче. Список до 32 скриптов, вместе до 1 МиБ. Поля каждого — name, interpreter (bash, sh, powershell или cmd), phase (before, after, on_success, on_error или finally), timeout_seconds (1–86400), failure_policy (abort_backup или continue), body (блок YAML | до 64 КиБ), необязательный список env. Порядок внутри фазы равен порядку в списке.\n\nПеременная env содержит name, kind и value. Для параметра используй {name: PGPASSWORD, kind: parameter, value: app_pg_password}, объявив app_pg_password с kind: secret в parameters. Для фиксированного несекретного текста допустим kind: string. В body обращайся к переменным окружения средствами интерпретатора. Не вставляй шаблоны в код. Не помещай секреты в аргументы, файлы или вывод. Исключи eval и загрузку кода. Не передавай секреты на адрес, которым можно управлять через текстовый параметр.\n\nДля обязательного дампа используй before и abort_backup. При ошибке заверши скрипт с ненулевым кодом. Согласуй путь готового дампа с paths. Не заменяй успешный дамп при сбое подготовки.',
+		'• scripts — только по задаче. Список до 32 скриптов, вместе до 1 МиБ. Поля каждого — name, interpreter (powershell или cmd для Windows, bash или sh для Linux и macOS), phase (before, after, on_success, on_error или finally), timeout_seconds (1–86400), failure_policy (abort_backup или continue), body (блок YAML | до 64 КиБ), необязательный список env. Порядок внутри фазы равен порядку в списке.\n\nПеременная env содержит name, kind и value. Для параметра используй {name: PGPASSWORD, kind: parameter, value: app_pg_password}, объявив app_pg_password с kind: secret в parameters. Для фиксированного несекретного текста допустим kind: string. В body обращайся к переменным окружения средствами интерпретатора. Не вставляй шаблоны в код. Не помещай секреты в аргументы, файлы или вывод. Исключи eval и загрузку кода. Не передавай секреты на адрес, которым можно управлять через текстовый параметр.\n\nДля обязательного дампа используй before и abort_backup. При ошибке заверши скрипт с ненулевым кодом. Согласуй путь готового дампа с paths. Не заменяй успешный дамп при сбое подготовки.',
 	'pi.prompt.noScripts':
 		'Поле scripts недоступно. Если задача требует скрипта, например дампа базы данных, не заменяй его резервным копированием файлов. Сообщи, что без скрипта такой профиль собрать нельзя.',
 	'pi.prompt.avoid':

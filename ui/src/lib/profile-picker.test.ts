@@ -46,7 +46,7 @@ describe('the profile picker options', () => {
 			{
 				value: 'p1',
 				label: 'pg-dump',
-				description: ['/var/backups/pg', '7 d · 2 wk'],
+				description: ['All systems', '/var/backups/pg', '7 d · 2 wk'],
 				detail: ['/var/backups/pg'],
 				search: ['/var/backups/pg']
 			}
@@ -57,7 +57,7 @@ describe('the profile picker options', () => {
 		const paths = { all: ['/srv'], windows: [], linux: ['/etc'], macos: [] };
 		const option = profileOptions([profile({ paths })])[0];
 		expect(profilePathText(profile({ paths }))).toBe('/srv +1');
-		expect(option.description?.[0]).toBe('/srv +1');
+		expect(option.description?.slice(0, 2)).toEqual(['All systems', '/srv +1']);
 		expect(option.search).toEqual(['/srv', '/etc']);
 	});
 
@@ -67,13 +67,26 @@ describe('the profile picker options', () => {
 		])[0];
 		expect(option.description).toEqual([
 			{ tag: '2 parameters', icon: 'braces' },
+			'All systems',
 			'/var/backups/pg',
 			'7 d · 2 wk'
 		]);
 		expect(option.detail).toEqual(['/var/backups/pg', { tag: '2 parameters', icon: 'braces' }]);
 		// A profile without a parameter shows no chip: an empty field does not show.
-		expect(profileOptions([profile()])[0].description).toEqual(['/var/backups/pg', '7 d · 2 wk']);
+		expect(profileOptions([profile()])[0].description).toEqual([
+			'All systems',
+			'/var/backups/pg',
+			'7 d · 2 wk'
+		]);
 		expect(profileOptions([profile()])[0].detail).toEqual(['/var/backups/pg']);
+	});
+
+	it('ac_pf_15_names_the_systems_of_the_profile', () => {
+		const paths = { all: [], windows: ['C:\\Data'], linux: ['/srv'], macos: [] };
+		expect(profileDescription(profile({ paths, retention: null }))).toEqual([
+			'Windows, Linux',
+			'C:\\Data +1'
+		]);
 	});
 
 	it('fr_pf_10_finds_a_profile_by_the_name_of_a_parameter', () => {
@@ -83,7 +96,10 @@ describe('the profile picker options', () => {
 
 	it('leaves a part that the profile does not hold out of the line', () => {
 		expect(profileDescription(profile({ retention: null, paths: { all: [] } }))).toEqual([]);
-		expect(profileDescription(profile({ retention: null }))).toEqual(['/var/backups/pg']);
+		expect(profileDescription(profile({ retention: null }))).toEqual([
+			'All systems',
+			'/var/backups/pg'
+		]);
 		expect(profileDescription(profile({ paths: { all: [] } }))).toEqual(['7 d · 2 wk']);
 	});
 
@@ -106,7 +122,12 @@ describe('the profile picker options', () => {
 				[profile()]
 			)
 		).toEqual([
-			{ value: 'p1', count: 2, label: 'pg-dump', description: ['/var/backups/pg', '7 d · 2 wk'] },
+			{
+				value: 'p1',
+				count: 2,
+				label: 'pg-dump',
+				description: ['All systems', '/var/backups/pg', '7 d · 2 wk']
+			},
 			{ value: 'p9', count: 1 }
 		]);
 	});

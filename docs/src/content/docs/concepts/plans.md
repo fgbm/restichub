@@ -10,9 +10,9 @@ A plan binds one profile to one agent and one repository with a schedule. The co
 | Field | Meaning |
 |---|---|
 | Name | The name of the plan. It is any text of 1 to 100 characters. It is unique in the tenant, and the letter case does not matter. A new plan gets the name `<host> | <profile>` until you type a name. |
-| Profile | The backup definition that the control plane compiles for each job. The field shows the first path and the number of parameters of each profile. The search finds a profile by its name, by a path or by a parameter. |
+| Profile | The backup definition that the control plane compiles for each job. The field shows the systems, the first path and the number of parameters of each profile. The search finds a profile by its name, by a path or by a parameter. |
 | Repository | The repository that receives the snapshots of the plan. The field shows the backend kind and the location. For a local repository, it also shows the repository host. The search finds a repository by its name or its location. |
-| Host | The agent that runs the plan. |
+| Host | The agent that runs the plan. A host of a system that the profile has no paths for is not available. See [The systems of a profile](/restichub/concepts/profiles/#the-systems-of-a-profile). |
 | Cron expression | Five fields: minute, hour, day of month, month, day of week. |
 | Time zone | An IANA name, for example `Europe/Berlin`. |
 | Missed runs | The rule for a fire time that the control plane missed, and for the jobs that wait for an offline host. |
