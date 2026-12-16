@@ -70,8 +70,8 @@ pub fn save_warnings(profile: &ValidatedProfile) -> Result<Vec<ProfileWarning>, 
 
 /// The target of the save-time compile, with a value for each declared parameter (FR-PF-05).
 ///
-/// A text parameter takes its default or a placeholder; a placeholder path or tag satisfies the
-/// compile, and the owner rule for an optional parameter without a default runs before this check.
+/// A text parameter takes its default or the filler; a filled path or tag satisfies the compile,
+/// and the owner rule for an optional parameter without a default runs before this check.
 fn synthetic_target(os: OperatingSystem, parameters: &[ParameterDef]) -> TargetFacts {
     TargetFacts {
         agent_id: "synthetic".to_owned(),
@@ -88,7 +88,7 @@ fn synthetic_target(os: OperatingSystem, parameters: &[ParameterDef]) -> TargetF
                         definition
                             .default_value
                             .clone()
-                            .unwrap_or_else(|| "value".to_owned()),
+                            .unwrap_or_else(|| crate::parameters::TEXT_FILLER.to_owned()),
                     ),
                     restichub_db::ParameterKind::Secret => {
                         restichub_compiler::ParameterValue::Secret("secret".to_owned())

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use proptest::prelude::*;
-use restichub_proto::agent::v1::{Job, RepositoryAccess, step};
+use restichub_proto::agent::v1::{BackupStep, Job, RepositoryAccess, step};
 use time::{Date, Month, OffsetDateTime};
 
 use super::{Plan, compile};
@@ -139,6 +139,27 @@ fn ac_pf_08_the_plan_value_expands_in_the_path_the_exclude_and_the_tag() {
         backup.tags,
         vec!["dir-/srv/pg".to_owned(), PROFILE_TAG.to_owned()]
     );
+}
+
+#[test]
+fn fr_pf_10_a_parameter_gives_the_root_of_a_path() {
+    let mut profile = profile();
+    profile.paths.all = vec!["{{param.pg_dir}}".to_owned()];
+    let backup = backup_step(&plan(&profile, &parameter_target()));
+    assert_eq!(backup.paths, vec!["/srv/pg".to_owned()]);
+
+    for value in ["srv/pg", BAD_OPTION, BAD_SHORT] {
+        let mut target = parameter_target();
+        target.parameters.insert(
+            "pg_dir".to_owned(),
+            crate::target::ParameterValue::Text(value.to_owned()),
+        );
+        let error = error(&profile, &target);
+        assert!(
+            matches!(error, CompileError::InvalidValue { ref field } if field.as_str() == "paths.all[0]"),
+            "{value}: {error:?}"
+        );
+    }
 }
 
 #[test]
@@ -595,13 +616,17 @@ fn ac_pf_03_variables_give_each_agent_its_own_values() {
 #[test]
 fn ac_pr_08_injected_values_stay_out_of_option_positions() {
     let mut profile = profile();
-    profile.paths.all = vec![BAD_OPTION.to_owned(), BAD_SHORT.to_owned()];
     profile.excludes = vec![BAD_OPTION.to_owned()];
     profile.tags = vec![BAD_SHORT.to_owned()];
     let plan = plan(&profile, &target());
     let validated = validated(&plan, &repository());
+    // The compiler refuses a path without a root, so the paths go into the step directly and the
+    // argument builder stays the only defence under test.
     let step = match &plan.steps[0].step.kind {
-        Some(step::Kind::Backup(backup)) => step::Kind::Backup(backup.clone()),
+        Some(step::Kind::Backup(backup)) => step::Kind::Backup(BackupStep {
+            paths: vec![BAD_OPTION.to_owned(), BAD_SHORT.to_owned()],
+            ..backup.clone()
+        }),
         other => panic!("unexpected step {other:?}"),
     };
     let step = restichub_proto::agent::v1::Step {

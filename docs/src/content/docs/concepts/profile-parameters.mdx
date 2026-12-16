@@ -46,6 +46,8 @@ A text parameter expands as `{{param.<name>}}` in these fields of the profile:
 
 A parameter does not expand in the retention rules or in the check. The control plane runs one maintenance step for the whole repository, so a value of one host has no meaning there. The control plane refuses a parameter in these fields with `parameter_not_allowed`.
 
+A path can start with a parameter, for example `{{param.backup_dir}}` or `{{param.backup_dir}}/daily`. Then the value of the parameter must be an absolute path, such as `D:\Backups\SQL` or `/var/opt/mssql/backup`. The control plane refuses a value without a root. A save of the host values or of the plan gives the code `invalid_format`. The preview shows the error on the path, and a job ends with `config_error`.
+
 An optional parameter without a default value gives an empty string. An empty path or tag is not valid. Thus a profile that uses such a parameter in a path or a tag does not save, with the code `parameter_needs_default`.
 
 The [Template variables](/restichub/reference/variables/) page shows the syntax of every variable.
