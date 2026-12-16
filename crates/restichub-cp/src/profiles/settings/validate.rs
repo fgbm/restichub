@@ -209,9 +209,9 @@ fn validate_paths(paths: ProfilePaths) -> Result<ProfilePaths, ApiError> {
     })
 }
 
-/// A path entry is absolute: it starts with `/` or a drive letter (FR-PF-01). A template variable
-/// is allowed inside the path (FR-PF-03). A root path (`/` or `C:\`) is allowed and one trailing
-/// separator is dropped, so `/srv/` becomes `/srv`.
+/// A path entry is absolute: it starts with `/`, a drive letter or a template variable that gives
+/// the root (FR-PF-01, FR-PF-10). A root path (`/` or `C:\`) is allowed and one trailing separator
+/// is dropped, so `/srv/` becomes `/srv`.
 fn validate_path_entries(
     field: &'static str,
     values: Vec<String>,
@@ -240,7 +240,7 @@ fn validate_path_entry(field: &'static str, value: &str) -> Result<String, ApiEr
         .strip_suffix('/')
         .or_else(|| value.strip_suffix('\\'))
         .unwrap_or(value);
-    let validated = validation::validate_local_path(field, trimmed)?;
+    let validated = validation::validate_profile_path(field, trimmed)?;
     if validated.chars().count() > MAX_PATH_ENTRY {
         return Err(ApiError::invalid_field(field, Reason::TooLong));
     }

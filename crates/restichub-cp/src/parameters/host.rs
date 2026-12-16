@@ -243,12 +243,12 @@ async fn check_plans_compile(
     Ok(())
 }
 
-/// The same value of another kind of parameter that fills a template: a text parameter takes a word
-/// and a secret keeps its reference, which no template reads (ADR-0047).
+/// The same value of another kind of parameter that fills a template: a text parameter takes the
+/// filler and a secret keeps its reference, which no template reads (ADR-0047).
 fn benign(value: &ParameterValue) -> ParameterValue {
     match value.kind {
         ParameterKind::Text => ParameterValue {
-            value: Some("x".to_owned()),
+            value: Some(parameters::TEXT_FILLER.to_owned()),
             ..value.clone()
         },
         ParameterKind::Secret => value.clone(),

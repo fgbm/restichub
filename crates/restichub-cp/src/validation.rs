@@ -524,6 +524,20 @@ pub fn validate_s3_prefix(
 /// The path is absolute: it starts with `/` or a drive letter (`C:\`). A UNC path is not accepted.
 /// The path holds no `..` segment, no empty segment and no forbidden character (FR-RP-01).
 pub fn validate_local_path(field: &'static str, value: &str) -> Result<String, ValidationError> {
+    validate_path(field, value, false)
+}
+
+/// Validates a profile path like [`validate_local_path`], except that a leading template variable
+/// can give the root; the compiler checks the root of the expanded path (FR-PF-10).
+pub fn validate_profile_path(field: &'static str, value: &str) -> Result<String, ValidationError> {
+    validate_path(field, value, true)
+}
+
+fn validate_path(
+    field: &'static str,
+    value: &str,
+    template_root: bool,
+) -> Result<String, ValidationError> {
     let value = value.trim();
     if value.is_empty() {
         return Err(ValidationError::new(field, Reason::Empty));
@@ -536,13 +550,14 @@ pub fn validate_local_path(field: &'static str, value: &str) -> Result<String, V
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/');
-    if !(value.starts_with('/') || drive) {
-        return Err(ValidationError::new(field, Reason::InvalidFormat));
-    }
     let body = if let Some(rest) = value.strip_prefix('/') {
         rest
-    } else {
+    } else if drive {
         &value[3..]
+    } else if template_root && value.starts_with("{{") {
+        value
+    } else {
+        return Err(ValidationError::new(field, Reason::InvalidFormat));
     };
     if has_forbidden(value)
         || body
@@ -573,9 +588,10 @@ mod tests {
         MAX_BUCKET, MAX_DISPLAY_NAME, MAX_EMAIL, MAX_RECORD_NAME, MAX_REPOSITORY_NAME,
         MAX_REST_USERNAME, MAX_SECRET_NAME, MAX_SECRET_VALUE, MAX_TENANT_NAME, MAX_USERNAME,
         Reason, ValidationError, validate_bucket, validate_display_name, validate_email,
-        validate_endpoint, validate_expiry, validate_local_path, validate_record_name,
-        validate_repository_name, validate_rest_username, validate_s3_prefix, validate_secret_name,
-        validate_secret_value, validate_tenant_name, validate_token_name, validate_username,
+        validate_endpoint, validate_expiry, validate_local_path, validate_profile_path,
+        validate_record_name, validate_repository_name, validate_rest_username, validate_s3_prefix,
+        validate_secret_name, validate_secret_value, validate_tenant_name, validate_token_name,
+        validate_username,
     };
 
     const FIELD: &str = "value";
@@ -829,6 +845,17 @@ mod tests {
         assert!(validate_local_path(FIELD, "/mnt/../etc").is_err());
         assert!(validate_local_path(FIELD, "/mnt//backup").is_err());
         assert!(validate_local_path(FIELD, "C:\\a\\..\\b").is_err());
+        assert!(validate_local_path(FIELD, "{{param.backup_dir}}").is_err());
+    }
+
+    #[test]
+    fn fr_pf_10_a_profile_path_takes_its_root_from_a_leading_variable() {
+        assert!(validate_profile_path(FIELD, "{{param.backup_dir}}").is_ok());
+        assert!(validate_profile_path(FIELD, "{{param.backup_dir}}/daily").is_ok());
+        assert!(validate_profile_path(FIELD, "/srv/{{param.site}}").is_ok());
+        assert!(validate_profile_path(FIELD, "data/{{param.site}}").is_err());
+        assert!(validate_profile_path(FIELD, "{{param.backup_dir}}/../etc").is_err());
+        assert!(validate_profile_path(FIELD, "{{param.backup_dir}}//daily").is_err());
     }
 
     #[test]

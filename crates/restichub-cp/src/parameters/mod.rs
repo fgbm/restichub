@@ -44,6 +44,9 @@ pub const MAX_PARAMETER_VALUE: usize = 4096;
 pub const MAX_PARAMETER_DESCRIPTION: usize = 200;
 /// The longest parameter name, without the leading letter.
 const MAX_PARAMETER_NAME_SUFFIX: usize = 63;
+/// A text value that fills any template of a check compile. It is absolute, because a path can
+/// take its root from a parameter (FR-PF-10).
+pub const TEXT_FILLER: &str = "/value";
 
 /// The scope of the advisory lock that serializes the writes which change what the plans of a
 /// tenant need: the declarations of a profile, the values of a host, the profile and the host of a
