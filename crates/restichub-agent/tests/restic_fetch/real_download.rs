@@ -3,7 +3,7 @@
 
 use restichub_agent::http_get::HttpsClient;
 use restichub_agent::restic_install::Installer;
-use restichub_agent::restic_release::{Platform, Source, Supply, release_key};
+use restichub_agent::restic_release::{Platform, ResticSource, Source, Supply, release_key};
 use restichub_agent::restic_store::{Layout, probe_version};
 
 #[tokio::test]
@@ -16,6 +16,7 @@ async fn fr_ag_11_the_latest_real_release_downloads_and_verifies() {
         platform: Platform::host().expect("platform"),
         key: release_key().expect("key"),
         probe: &probe_version,
+        source: ResticSource::GitHub,
     };
     let supply = Supply::Download {
         source: Source::github(),

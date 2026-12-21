@@ -142,6 +142,14 @@ describe('the Jobs screen', () => {
 		expect(route.url.searchParams.get('period')).toBe('7d');
 	});
 
+	it('puts a retry first in line 2', async () => {
+		mocks.listJobs.mockResolvedValue({ items: [job({ attempt: 2 })], next_cursor: null, total: 1 });
+		render(Jobs);
+
+		const item = (await screen.findByText('nightly-web')).closest('li') as HTMLElement;
+		expect(item.querySelector('.item__meta .item__field')).toHaveTextContent('attempt 2');
+	});
+
 	it('reads only the jobs of the host that the link names', async () => {
 		route.url = new URL('http://localhost/jobs?agent_id=a_1');
 		mocks.listJobs.mockResolvedValue({ items: [job()], next_cursor: null, total: 1 });

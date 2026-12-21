@@ -4,6 +4,7 @@ import type { IconName } from './icons';
 export interface SelectOption {
 	value: string;
 	label: string;
+	disabled?: boolean;
 }
 
 /** A part of the secondary line of a record: a muted text or a small tag chip. */
@@ -46,10 +47,16 @@ export interface TabItem {
 export interface MenuItem {
 	label: string;
 	/**
-	 * Tooltip of the icon button in a row with one or two actions, instead of the label. A disabled
-	 * menu item shows it below the label.
+	 * A short fact below the label, for example the version of the build. A disabled menu item puts
+	 * its reason here. An item of a `group` does not show it, because the check mark takes its place.
 	 */
 	hint?: string;
+	/**
+	 * A short value at the right end of the label row, for example the version of the build. The
+	 * label and the value stay on one line. An item of a `group` does not show it, because the check
+	 * mark takes its place.
+	 */
+	trailing?: string;
 	icon?: IconName;
 	/** A menu item without an action is a heading, not a command. */
 	onSelect?: () => void;
@@ -138,15 +145,31 @@ export interface ListPill {
 	full?: string;
 }
 
+/** A tag chip of line 2. The profile tag of a snapshot is the one chip that links out (ui-principles 2.6). */
+export interface ListTag {
+	label: string;
+	/** The resolved address of the record of the tag; the chip becomes a link. */
+	href?: string;
+	/** `running` marks the automatic profile tag. The usual tag is neutral. */
+	tone?: 'neutral' | 'running';
+	/** The tooltip of the chip; a link also takes it as the accessible name. */
+	title?: string;
+}
+
 export interface ListField {
-	text: string;
+	/** The text of the field. A field with `tags` has none. */
+	text?: string;
 	mono?: boolean;
 	/** A Lucide icon before the text; the field shows as a neutral chip, for example the count of parameters. */
 	icon?: IconName;
+	/** A chip only: `warning` marks a problem that the person must fix. */
+	tone?: 'warning';
 	/** An RFC 3339 time: the field is a `<time>` element with the full time in a tooltip. */
 	time?: string;
 	/** The tooltip of the field, for example the cron expression of a schedule. */
 	title?: string;
+	/** Tags as chips. Line 2 keeps two chips; the rest fold into one chip that opens the whole set. */
+	tags?: readonly ListTag[];
 }
 
 /** An empty field is left out, so the order of the other fields stays. */

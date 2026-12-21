@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { latest } from '#lib/latest.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ApiError, service } from '#lib/api/index.ts';
@@ -7,7 +8,6 @@
 		Agent,
 		Job,
 		JobResultCode,
-		JobStatus,
 		MaintenanceTask,
 		Repository,
 		RepositoryBackendKind
@@ -23,13 +23,13 @@
 		StatusPill,
 		TextField
 	} from '#lib/components/ui/index.ts';
-	import type { FilterFacet, ListMeta, RowAction, StatusTone } from '#lib/components/ui/index.ts';
+	import type { FilterFacet, ListMeta, RowAction } from '#lib/components/ui/index.ts';
 	import { facetCounts, matchesSearch, splitList } from '#lib/filters.ts';
 	import { focusFirstInvalid } from '#lib/form.ts';
 	import { withHosts } from '#lib/host-picker.ts';
 	import HostPicker from '#lib/components/HostPicker.svelte';
 	import { ago, plural } from '#lib/list-format.ts';
-	import { iconOf, pillOf, repositoryState } from '#lib/vocabulary.ts';
+	import { iconOf, jobState, pillOf, repositoryState, statusToneOf } from '#lib/vocabulary.ts';
 	import { queryFilters } from '#lib/stores/query-filters.svelte.ts';
 	import { t, tErrorCode, tOr, type MessageKey } from '#lib/i18n/index.ts';
 	import { getSession } from '#lib/stores/session.svelte.ts';
@@ -77,17 +77,7 @@
 			: ''
 	);
 	// The dialog holds the poll of one job. A newer run of the poll makes the older loop stop.
-	let jobPoll = 0;
-
-	const jobStatusLabels: Record<JobStatus, MessageKey> = {
-		queued: 'repositories.job.queued',
-		sent: 'repositories.job.sent',
-		running: 'repositories.job.running',
-		succeeded: 'repositories.job.succeeded',
-		failed: 'repositories.job.failed',
-		expired: 'repositories.job.expired',
-		dead_letter: 'repositories.job.failed'
-	};
+	const jobPoll = latest();
 
 	const jobResultLabels: Record<JobResultCode, MessageKey> = {
 		succeeded: 'repositories.result.succeeded',
@@ -235,18 +225,17 @@
 	}
 
 	function meta(repository: Repository): ListMeta[] {
+		const maintained = Boolean(repository.maintenance_agent_id);
 		return [
+			repository.last_check ? null : t('repositories.meta.notChecked'),
+			maintained ? null : t('repositories.meta.noMaintenance'),
 			t(backendLabels[repository.backend.kind]),
 			{ text: backendAddress(repository), mono: true },
-			repository.last_check
-				? {
-						text: t('repositories.meta.checked', { time: ago(repository.last_check.finished_at) }),
-						time: repository.last_check.finished_at
-					}
-				: t('repositories.meta.notChecked'),
-			repository.maintenance_agent_id
-				? t('repositories.meta.maintenance', { name: maintenanceName(repository) })
-				: t('repositories.meta.noMaintenance'),
+			repository.last_check && {
+				text: t('repositories.meta.checked', { time: ago(repository.last_check.finished_at) }),
+				time: repository.last_check.finished_at
+			},
+			maintained && t('repositories.meta.maintenance', { name: maintenanceName(repository) }),
 			repository.snapshot_count != null &&
 				plural('repositories.snapshotCount', repository.snapshot_count)
 		];
@@ -325,7 +314,7 @@
 	}
 
 	onMount(load);
-	onMount(() => stopJobTimer);
+	onMount(() => jobPoll.cancel);
 
 	async function runTask(repository: Repository, task: MaintenanceTask): Promise<void> {
 		try {
@@ -392,7 +381,7 @@
 
 	// A closed dialog stops the polling timer.
 	$effect(() => {
-		if (!jobOpen) stopJobTimer();
+		if (!jobOpen) jobPoll.cancel();
 	});
 
 	function jobMessage(problem: unknown): string {
@@ -406,6 +395,7 @@
 	}
 
 	function openJob(repository: Repository, kind: 'init' | 'test_access'): void {
+		jobPoll.cancel();
 		jobRepository = repository;
 		jobKind = kind;
 		// The default host is the maintenance host of the repository (FR-RP-08).
@@ -422,39 +412,40 @@
 	}
 
 	async function startJob(): Promise<void> {
-		if (!jobRepository || jobNoHost) return;
+		if (!jobRepository || jobNoHost || jobStarting) return;
 		jobSubmitted = true;
 		if (focusFirstInvalid([['job-host', jobHost === '']])) return;
+		const current = jobPoll.start();
 		jobStarting = true;
 		jobError = null;
 		try {
 			const request = { agent_id: jobHost };
-			job =
+			const started =
 				jobKind === 'init'
 					? await service.initRepository(jobRepository.id, request)
 					: await service.testAccessRepository(jobRepository.id, request);
-			void pollJob();
+			if (!current()) return;
+			job = started;
+			void pollJob(current);
 		} catch (problem) {
-			jobError = jobMessage(problem);
+			if (current()) jobError = jobMessage(problem);
 		} finally {
-			jobStarting = false;
+			if (current()) jobStarting = false;
 		}
 	}
 
 	// One request follows the answer of the previous one, so the replies cannot overlap and arrive
 	// in the sequence of the requests.
-	async function pollJob(): Promise<void> {
-		stopJobTimer();
-		const mine = jobPoll;
-		while (mine === jobPoll && job) {
+	async function pollJob(current: () => boolean): Promise<void> {
+		while (current() && job) {
 			try {
-				job = await service.getJob(job.id);
+				const next = await service.getJob(job.id);
+				if (!current()) return;
+				job = next;
 			} catch (problem) {
-				if (mine !== jobPoll) return;
-				jobError = jobMessage(problem);
+				if (current()) jobError = jobMessage(problem);
 				return;
 			}
-			if (mine !== jobPoll) return;
 			if (jobDone) {
 				await load();
 				return;
@@ -464,25 +455,9 @@
 		}
 	}
 
-	/** Stops the poll of the dialog: the dialog closes, another job starts, or the page goes away. */
-	function stopJobTimer(): void {
-		jobPoll++;
-	}
-
 	function closeJob(): void {
-		stopJobTimer();
+		jobPoll.cancel();
 		jobOpen = false;
-	}
-
-	function jobTone(): StatusTone {
-		if (!job) return 'neutral';
-		if (job.status === 'succeeded') {
-			return job.result_code === 'succeeded_with_warnings' ? 'warning' : 'success';
-		}
-		if (job.status === 'failed' || job.status === 'expired') return 'failed';
-		if (job.status === 'running') return 'running';
-		if (job.status === 'sent' || job.status === 'queued') return 'queued';
-		return 'neutral';
 	}
 </script>
 
@@ -605,10 +580,11 @@
 			</Alert>
 		{/if}
 		{#if job}
+			{@const run = jobState(job)}
 			<div class="job">
 				<div class="job__row">
 					<span class="job__label">{t('repositories.jobStatus')}</span>
-					<StatusPill tone={jobTone()}>{t(jobStatusLabels[job.status])}</StatusPill>
+					<StatusPill tone={statusToneOf(run)} title={run.full}>{run.label}</StatusPill>
 				</div>
 				<p class="job__result">
 					{#if jobExpired}

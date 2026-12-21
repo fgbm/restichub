@@ -40,6 +40,7 @@ Each sample has the label `tenant` with the tenant identifier. The identifier ho
 | `restichub_repo_lock_held` | gauge | `tenant`, `repository` | 1 when a waiting or running job of the repository reported a held lock, else 0. |
 | `restichub_plan_schedule_failed` | gauge | `tenant`, `plan` | 1 when the last scheduler pass of the plan failed. A plan without a failure has no value. |
 | `restichub_maintenance_schedule_failed` | gauge | `tenant`, `repository`, `task` | 1 when the last scheduler pass of the maintenance schedule failed. A schedule without a failure has no value. |
+| `restichub_background_pass_age_seconds` | gauge | `tenant`, `task` | Seconds since the last successful pass of the background task. Before the first pass, the count starts when the task starts. Single mode only. |
 | `restichub_agent_connections_refused_total` | counter | `tenant`, `reason` | Agent connections that the agent listener closed at a limit. The reason is `cap` (the connection cap `RESTICHUB_AGENT_MAX_CONNECTIONS`), `anonymous_share` or `anonymous_per_ip` (the limits for connections without a client certificate), `handshakes` or `handshakes_per_ip` (the limits for TLS handshakes in progress). Single mode only. |
 | `restichub_agent_accept_errors_total` | counter | `tenant` | Errors of the agent listener when it accepts a connection, for example when the process has no free file descriptor. Single mode only. |
 

@@ -109,6 +109,11 @@ describe('navigation', () => {
 		}
 	});
 
+	it('keeps the About screen for a Platform Admin without an organization', () => {
+		// The version goes to support in every mode, so the screen is not an organization route.
+		expect(platformRedirectFor({ tenant: null, platform_admin: true }, false, '/about')).toBeNull();
+	});
+
 	it('keeps a platform route for a Platform Admin without an organization', () => {
 		const me = { tenant: null, platform_admin: true };
 		expect(platformRedirectFor(me, false, '/platform/tenants')).toBeNull();
@@ -131,6 +136,7 @@ describe('navigation', () => {
 		expect(groups.map((group) => group.labelKey)).toEqual([
 			'settings.group.access',
 			'settings.group.notifications',
+			'settings.group.hosts',
 			'settings.group.scripts'
 		]);
 		expect(groups[0].items.map((item) => item.href)).toEqual([
@@ -143,6 +149,9 @@ describe('navigation', () => {
 			'/(app)/settings/notifications/rules'
 		]);
 		expect(groups[2].items.map((item) => item.href)).toEqual([
+			'/(app)/settings/hosts/installation'
+		]);
+		expect(groups[3].items.map((item) => item.href)).toEqual([
 			'/(app)/settings/scripts/templates',
 			'/(app)/settings/scripts/jobs'
 		]);

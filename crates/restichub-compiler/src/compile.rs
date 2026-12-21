@@ -263,15 +263,11 @@ fn backup_step(
 ) -> Result<Step, CompileError> {
     let mut paths = Vec::new();
     for (index, path) in profile.paths.all.iter().enumerate() {
-        paths.push(expand_field(path, target, &format!("paths.all[{index}]"))?);
+        paths.push(expand_path(path, target, &format!("paths.all[{index}]"))?);
     }
     if let Some(extra) = profile.paths.by_os.get(&target.os) {
         for (index, path) in extra.iter().enumerate() {
-            paths.push(expand_field(
-                path,
-                target,
-                &format!("paths.by_os[{index}]"),
-            )?);
+            paths.push(expand_path(path, target, &format!("paths.by_os[{index}]"))?);
         }
     }
     if paths.is_empty() {
@@ -443,6 +439,18 @@ fn group_by_flag(group: GroupBy) -> i32 {
 
 fn expand_field(value: &str, target: &TargetFacts, field: &str) -> Result<String, CompileError> {
     expand_with(template::expand(value, target), field)
+}
+
+/// A leading variable can give the root of a backup path, so the root check runs after the
+/// expansion (FR-PF-10).
+fn expand_path(value: &str, target: &TargetFacts, field: &str) -> Result<String, CompileError> {
+    let expanded = expand_field(value, target, field)?;
+    if !restichub_proto::validate::is_absolute_path(&expanded) {
+        return Err(CompileError::InvalidValue {
+            field: FieldPath::new(field),
+        });
+    }
+    Ok(expanded)
 }
 
 /// Expands a field of the retention or of the check (ADR-0034, ADR-0047).

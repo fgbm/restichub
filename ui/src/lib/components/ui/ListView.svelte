@@ -2,11 +2,13 @@
 	import { setContext, type Snippet } from 'svelte';
 	import { fullTime } from '#lib/list-format.ts';
 	import { t } from '#lib/i18n/index.ts';
+	import { showSkeleton } from '#lib/skeleton.svelte.ts';
 	import Button from './Button.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons';
 	import ListFooter from './ListFooter.svelte';
+	import Popover from './Popover.svelte';
 	import RowActions from './RowActions.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import StatusPill from './StatusPill.svelte';
@@ -15,6 +17,7 @@
 		ListIcon,
 		ListMeta,
 		ListPill,
+		ListTag,
 		ListTone,
 		MenuItem,
 		RowAction,
@@ -118,6 +121,7 @@
 	const server = $derived(mode === 'server');
 	const totalItems = $derived(server ? (total ?? items.length) : items.length);
 	const pageCount = $derived(Math.max(1, Math.ceil(totalItems / pageSize)));
+	const skeleton = showSkeleton(() => loading);
 	const currentPage = $derived(Math.min(Math.max(page, 1), pageCount));
 	const shown = $derived(
 		server || !paginated ? items : items.slice((currentPage - 1) * pageSize, currentPage * pageSize)
@@ -141,6 +145,10 @@
 
 	const SEPARATOR = ' · ';
 
+	// Line 2 keeps two chips of a tag set; the rest fold into one chip. A caller puts the chip that
+	// must stay first, because a cut line drops the end of the line (ui-principles 2.2).
+	const TAG_CHIPS = 2;
+
 	const PILL_TONES: Record<ListTone, StatusTone> = {
 		danger: 'failed',
 		warning: 'warning',
@@ -153,7 +161,7 @@
 		return (meta?.(item) ?? [])
 			.filter((field): field is ListField | string => Boolean(field))
 			.map((field) => (typeof field === 'string' ? { text: field } : field))
-			.filter((field) => field.text !== '');
+			.filter((field) => Boolean(field.text) || Boolean(field.tags?.length));
 	}
 
 	function menuItems(item: T): MenuItem[] {
@@ -169,6 +177,30 @@
 			}));
 	}
 
+	// A click on a control of the item belongs to that control.
+	const CONTROLS = 'a, button, input, select, textarea, label, summary, [role="button"]';
+
+	// The item delegates to its title, so the title stays the only link (ui-principles 2.3). The
+	// click that ends a text selection does not open the record.
+	function openFromItem(event: MouseEvent): void {
+		if (!(event.target instanceof Element) || event.target.closest(CONTROLS)) return;
+		if (window.getSelection()?.toString()) return;
+		const item = event.currentTarget as HTMLElement;
+		const title = item.querySelector('.item__title');
+		const newTab = event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey;
+		if (title instanceof HTMLAnchorElement && newTab) {
+			window.open(title.href, '_blank', 'noopener');
+		} else if (event.button === 0 && title instanceof HTMLElement) {
+			title.click();
+		}
+	}
+
+	// Without this, a middle click on the item starts the autoscroll of the browser.
+	function holdMiddleButton(event: MouseEvent): void {
+		if (event.button !== 1 || !(event.target instanceof Element)) return;
+		if (!event.target.closest(CONTROLS)) event.preventDefault();
+	}
+
 	function goTo(next: number): void {
 		page = next;
 		onPageChange?.(next);
@@ -181,169 +213,230 @@
 	}
 </script>
 
+{#snippet tagChip(tag: ListTag)}
+	{#if tag.href}
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- href is a resolved path -->
+		<a
+			class="item__tag"
+			class:item__tag--running={tag.tone === 'running'}
+			href={tag.href}
+			title={tag.title}
+			aria-label={tag.title ?? tag.label}>{tag.label}</a
+		>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+	{:else}
+		<span class="item__tag" class:item__tag--running={tag.tone === 'running'}>{tag.label}</span>
+	{/if}
+{/snippet}
+
 <div class="list-view" class:list-view--flush={flush}>
 	{@render toolbar?.()}
 
-	<div class="list-view__box" class:list-view__box--toolbar={Boolean(toolbar)}>
-		{#if loading}
-			<ul class="list" aria-label={t('table.loading')} aria-busy="true">
-				{#each Array(Math.min(pageSize, 8)) as _, index (index)}
-					<li class="item item--skeleton">
-						<span class="item__lead"><Skeleton variant="avatar" /></span>
-						<span class="item__body">
-							<Skeleton />
-							<Skeleton />
-						</span>
-					</li>
-				{/each}
-			</ul>
-		{:else if error}
-			<p class="list-view__error" role="alert">{error}</p>
-		{:else if items.length === 0 && filtered}
-			<EmptyState
-				icon="search"
-				title={t('list.noMatches')}
-				description={t('list.noMatchesDescription')}
-			>
-				{#if onReset}
-					<Button onclick={onReset}>{t('list.resetFilters')}</Button>
-				{/if}
-			</EmptyState>
-		{:else if items.length === 0}
-			<EmptyState
-				icon={emptyIcon}
-				title={emptyTitle ?? t('table.empty.title')}
-				description={emptyDescription}
-			>
-				{#if emptyActions}{@render emptyActions()}{/if}
-			</EmptyState>
-		{:else}
-			<ul class="list" aria-label={label}>
-				{#each rows as row (row.key)}
-					{@const item = row.item}
-					{@const lead = icon(item)}
-					{@const state = pill?.(item) ?? null}
-					{@const fields = fieldsOf(item)}
-					{@const number = aside?.(item) ?? ''}
-					{@const name = title(item)}
-					{@const link = href?.(item)}
-					{@const current = selected?.(item) ?? false}
-					{#if row.group !== null}
-						<li class="group">{row.group}</li>
-					{/if}
-					<li
-						class="item"
-						class:item--aside={Boolean(aside)}
-						class:item--single={fields.length === 0 && !number}
-						class:item--selected={current}
-					>
-						<span
-							class="item__lead"
-							class:tone--danger={lead.tone === 'danger'}
-							class:tone--warning={lead.tone === 'warning'}
-							class:tone--running={lead.tone === 'running'}
-							class:tone--success={lead.tone === 'success'}
-							title={lead.label}
-						>
-							<Icon name={lead.name} spin={lead.spin} label={state ? undefined : lead.label} />
-						</span>
-						<span class="item__body">
-							<span class="item__line">
-								{#if link}
-									<!-- eslint-disable svelte/no-navigation-without-resolve -- href returns a resolved path -->
-									<a
-										class="item__title"
-										class:item__title--mono={titleMono}
-										href={link}
-										title={name}
-										aria-current={current ? 'true' : undefined}
-										aria-label={titleLabel?.(item)}>{name}</a
-									>
-									<!-- eslint-enable svelte/no-navigation-without-resolve -->
-								{:else if onOpen}
-									<button
-										type="button"
-										class="item__title"
-										class:item__title--mono={titleMono}
-										title={name}
-										aria-label={titleLabel?.(item)}
-										onclick={() => onOpen?.(item)}>{name}</button
-									>
-								{:else}
-									<span
-										class="item__title item__title--text"
-										class:item__title--mono={titleMono}
-										title={name}>{name}</span
-									>
-								{/if}
-								{#if state}
-									<StatusPill tone={PILL_TONES[state.tone]} title={state.full}>
-										{state.label}
-									</StatusPill>
-								{/if}
+	{#if !loading || skeleton()}
+		<div class="list-view__box" class:list-view__box--toolbar={Boolean(toolbar)}>
+			{#if loading}
+				<ul class="list" aria-label={t('table.loading')} aria-busy="true">
+					{#each Array(Math.min(pageSize, 8)) as _, index (index)}
+						<li class="item item--skeleton">
+							<span class="item__lead"><Skeleton variant="avatar" /></span>
+							<span class="item__body">
+								<Skeleton />
+								<Skeleton />
 							</span>
-							{#if fields.length > 0 || number}
-								<span class="item__meta">
-									{#each fields as field, index (index)}
-										<span class="item__field" class:item__field--extra={index >= 2}>
-											{#if index > 0}<span class="item__sep" aria-hidden="true">{SEPARATOR}</span
-												>{/if}
-											{#if field.time}
-												<time datetime={field.time} title={field.title ?? fullTime(field.time)}
-													>{field.text}</time
-												>
-											{:else if field.icon}
-												<span class="item__chip" title={field.title}>
-													<Icon name={field.icon} size="xs" />
-													{field.text}
-												</span>
-											{:else}
-												<span class:item__mono={field.mono} title={field.title}>{field.text}</span>
-											{/if}
-										</span>
-									{/each}
-									{#if number}
-										<span class="item__field item__field--aside">
-											{#if fields.length > 0}<span class="item__sep" aria-hidden="true"
-													>{SEPARATOR}</span
-												>{/if}
-											<span class="item__number">{number}</span>
-										</span>
+						</li>
+					{/each}
+				</ul>
+			{:else if error}
+				<p class="list-view__error" role="alert">{error}</p>
+			{:else if items.length === 0 && filtered}
+				<EmptyState
+					icon="search"
+					title={t('list.noMatches')}
+					description={t('list.noMatchesDescription')}
+				>
+					{#if onReset}
+						<Button onclick={onReset}>{t('list.resetFilters')}</Button>
+					{/if}
+				</EmptyState>
+			{:else if items.length === 0}
+				<EmptyState
+					icon={emptyIcon}
+					title={emptyTitle ?? t('table.empty.title')}
+					description={emptyDescription}
+				>
+					{#if emptyActions}{@render emptyActions()}{/if}
+				</EmptyState>
+			{:else}
+				<ul class="list" aria-label={label}>
+					{#each rows as row (row.key)}
+						{@const item = row.item}
+						{@const lead = icon(item)}
+						{@const state = pill?.(item) ?? null}
+						{@const fields = fieldsOf(item)}
+						{@const number = aside?.(item) ?? ''}
+						{@const name = title(item)}
+						{@const link = href?.(item)}
+						{@const current = selected?.(item) ?? false}
+						{@const opens = Boolean(link) || Boolean(onOpen)}
+						{#if row.group !== null}
+							<li class="group">{row.group}</li>
+						{/if}
+						<!-- The keyboard opens the record with the title link; the item only widens the
+						     target of the pointer. -->
+						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+						<li
+							class="item"
+							class:item--aside={Boolean(aside)}
+							class:item--single={fields.length === 0 && !number}
+							class:item--selected={current}
+							class:item--opens={opens}
+							onclick={opens ? openFromItem : undefined}
+							onauxclick={opens ? openFromItem : undefined}
+							onmousedown={opens ? holdMiddleButton : undefined}
+						>
+							<span
+								class="item__lead"
+								class:tone--danger={lead.tone === 'danger'}
+								class:tone--warning={lead.tone === 'warning'}
+								class:tone--running={lead.tone === 'running'}
+								class:tone--success={lead.tone === 'success'}
+								title={lead.label}
+							>
+								<Icon name={lead.name} spin={lead.spin} label={state ? undefined : lead.label} />
+							</span>
+							<span class="item__body">
+								<span class="item__line">
+									{#if link}
+										<!-- eslint-disable svelte/no-navigation-without-resolve -- href returns a resolved path -->
+										<a
+											class="item__title"
+											class:item__title--mono={titleMono}
+											href={link}
+											title={name}
+											aria-current={current ? 'true' : undefined}
+											aria-label={titleLabel?.(item)}>{name}</a
+										>
+										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+									{:else if onOpen}
+										<button
+											type="button"
+											class="item__title"
+											class:item__title--mono={titleMono}
+											title={name}
+											aria-label={titleLabel?.(item)}
+											onclick={() => onOpen?.(item)}>{name}</button
+										>
+									{:else}
+										<span
+											class="item__title item__title--text"
+											class:item__title--mono={titleMono}
+											title={name}>{name}</span
+										>
+									{/if}
+									{#if state}
+										<StatusPill tone={PILL_TONES[state.tone]} title={state.full}>
+											{state.label}
+										</StatusPill>
 									{/if}
 								</span>
+								{#if fields.length > 0 || number}
+									<span class="item__meta">
+										{#each fields as field, index (index)}
+											{@const tags = Boolean(field.tags?.length)}
+											<span
+												class="item__field"
+												class:item__field--extra={index >= 2}
+												class:item__field--tags={tags}
+												class:item__field--text={!tags}
+											>
+												{#if index > 0}<span class="item__sep" aria-hidden="true">{SEPARATOR}</span
+													>{/if}
+												{#if field.time}
+													<time
+														class="item__text"
+														datetime={field.time}
+														title={field.title ?? fullTime(field.time)}>{field.text}</time
+													>
+												{:else if field.icon}
+													<span
+														class="item__chip"
+														class:item__chip--warning={field.tone === 'warning'}
+														title={field.title}
+													>
+														<Icon name={field.icon} size="xs" />
+														{field.text}
+													</span>
+												{:else if field.tags?.length}
+													<span class="item__tags">
+														{#each field.tags.slice(0, TAG_CHIPS) as tag, tagIndex (tagIndex)}
+															{@render tagChip(tag)}
+														{/each}
+														{#if field.tags.length > TAG_CHIPS}
+															{@const count = field.tags.length}
+															<Popover label={t('list.allTags', { count })}>
+																{#snippet trigger()}
+																	<span class="item__tag" title={t('list.moreTags', { count })}
+																		>+{count - TAG_CHIPS}</span
+																	>
+																{/snippet}
+																<span class="item__tags item__tags--all">
+																	{#each field.tags as tag, tagIndex (tagIndex)}
+																		{@render tagChip(tag)}
+																	{/each}
+																</span>
+															</Popover>
+														{/if}
+													</span>
+												{:else}
+													<span class="item__text" class:item__mono={field.mono} title={field.title}
+														>{field.text}</span
+													>
+												{/if}
+											</span>
+										{/each}
+										{#if number}
+											<span class="item__field item__field--aside">
+												{#if fields.length > 0}<span class="item__sep" aria-hidden="true"
+														>{SEPARATOR}</span
+													>{/if}
+												<span class="item__number">{number}</span>
+											</span>
+										{/if}
+									</span>
+								{/if}
+							</span>
+							{#if aside}
+								<span class="item__aside" aria-hidden="true">{number}</span>
 							{/if}
-						</span>
-						{#if aside}
-							<span class="item__aside" aria-hidden="true">{number}</span>
-						{/if}
-						<span class="item__actions">
-							{#if actions}
-								<RowActions
-									variant="ghost"
-									items={menuItems(item)}
-									moreLabel={moreLabel?.(item) ?? t('table.moreActions')}
-								/>
-							{/if}
-						</span>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+							<span class="item__actions">
+								{#if actions}
+									<RowActions
+										variant="ghost"
+										items={menuItems(item)}
+										moreLabel={moreLabel?.(item) ?? t('table.moreActions')}
+									/>
+								{/if}
+							</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 
-		{#if (server || paginated) && !loading && !error && totalItems > 0}
-			<ListFooter
-				page={currentPage}
-				{pageCount}
-				{pageSize}
-				{pageSizes}
-				total={totalItems}
-				{totalCapped}
-				sizes={!server || Boolean(onPageSizeChange)}
-				onPage={goTo}
-				onPageSize={setPageSize}
-			/>
-		{/if}
-	</div>
+			{#if (server || paginated) && !loading && !error && totalItems > 0}
+				<ListFooter
+					page={currentPage}
+					{pageCount}
+					{pageSize}
+					{pageSizes}
+					total={totalItems}
+					{totalCapped}
+					sizes={!server || Boolean(onPageSizeChange)}
+					onPage={goTo}
+					onPageSize={setPageSize}
+				/>
+			{/if}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -458,8 +551,13 @@
 		white-space: nowrap;
 	}
 
+	.item--opens {
+		cursor: pointer;
+	}
+
 	a.item__title:hover,
-	button.item__title:hover {
+	button.item__title:hover,
+	.item--opens:hover .item__title {
 		color: var(--rh-color-link);
 		text-decoration: underline;
 		cursor: pointer;
@@ -476,16 +574,45 @@
 		font-size: var(--rh-font-size-sm);
 	}
 
+	/*
+	 * Line 2 is one row: a text field gives way with an ellipsis, and the chips of a tag set keep
+	 * their place so that the "+N" chip stays reachable (ui-principles 2.2).
+	 */
 	.item__meta {
+		display: flex;
+		align-items: center;
+		min-width: 0;
 		overflow: hidden;
 		color: var(--rh-color-text-muted);
 		font-size: var(--rh-font-size-sm);
 		line-height: 18px;
-		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
+	.item__field {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+	}
+
+	.item__field--text {
+		overflow: hidden;
+	}
+
+	.item__field--text > .item__text {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.item__field--tags,
+	.item__field--aside {
+		flex: none;
+	}
+
 	.item__sep {
+		flex: none;
+		/* A flex item drops the spaces of the separator text; "pre" keeps them. */
+		white-space: pre;
 		color: var(--rh-color-text-subtle);
 	}
 
@@ -511,10 +638,70 @@
 		vertical-align: middle;
 	}
 
+	.item__chip--warning {
+		border-color: var(--rh-color-warning-subtle-border);
+		background-color: var(--rh-color-warning-subtle);
+		color: var(--rh-color-warning-subtle-text);
+	}
+
 	.item__meta time,
 	.item__number {
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+
+	.item__tags {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		vertical-align: middle;
+	}
+
+	/* The popover holds the whole set, so it wraps instead of one long line. */
+	.item__tags--all {
+		display: flex;
+		flex-wrap: wrap;
+	}
+
+	.item__tag {
+		display: inline-flex;
+		align-items: center;
+		height: 18px;
+		padding: 0 var(--rh-space-1);
+		border: var(--rh-border-width) solid var(--rh-color-neutral-border);
+		border-radius: var(--rh-radius-pill);
+		background-color: var(--rh-color-neutral-bg);
+		color: var(--rh-color-neutral-text);
+		font-size: var(--rh-font-size-xs);
+		/* The border belongs to the 18 px of the chip, so the text holds the 16 px inside it. */
+		line-height: 16px;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	.item__tag--running {
+		border-color: var(--rh-color-running-subtle-border);
+		background-color: var(--rh-color-running-subtle);
+		color: var(--rh-color-running-subtle-text);
+	}
+
+	a.item__tag:hover {
+		text-decoration: underline;
+	}
+
+	a.item__tag:focus-visible {
+		outline: 2px solid var(--rh-color-focus);
+		outline-offset: 1px;
+	}
+
+	/*
+	 * The trigger of the popover is the "+N" chip, so the ring goes on the button, and not on the
+	 * browser default box of the trigger.
+	 */
+	.item__tags :global(.rh-popover__trigger:focus-visible) {
+		border-radius: var(--rh-radius-pill);
+		outline: 2px solid var(--rh-color-focus);
+		outline-offset: 1px;
 	}
 
 	.item__field--aside {
@@ -579,8 +766,21 @@
 			display: none;
 		}
 
+		/*
+		 * The tag field is field 3, but its first chip is the chip of the profile, and that chip
+		 * stays on a narrow screen (ui-principles 2.2).
+		 */
+		.item__field--tags {
+			display: flex;
+		}
+
+		.item__field--tags .item__tag:not(.item__tag--running, :first-child),
+		.item__field--tags :global(.rh-popover__trigger) {
+			display: none;
+		}
+
 		.item__field--aside {
-			display: inline;
+			display: flex;
 		}
 	}
 </style>

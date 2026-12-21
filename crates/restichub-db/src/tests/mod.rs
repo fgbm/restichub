@@ -74,7 +74,7 @@ const SECURITY_DEFINER_ALLOWED: [&str; 35] = [
     "enroll_consume_token",
 ];
 
-const TENANT_TABLES: [&str; 28] = [
+const TENANT_TABLES: [&str; 29] = [
     "users",
     "memberships",
     "sessions",
@@ -99,6 +99,7 @@ const TENANT_TABLES: [&str; 28] = [
     "job_planned_steps",
     "job_requests",
     "job_listings",
+    "host_installation",
     "alert_rules",
     "notification_channels",
     "alert_state",
@@ -379,6 +380,11 @@ async fn seed_tenant(db: &Database, tenant: TenantId) -> Result<Seed, Box<dyn st
     .bind(tenant)
     .execute(tx.as_conn())
     .await?;
+
+    sqlx::query("INSERT INTO host_installation (tenant_id, restic_source) VALUES ($1, 'github')")
+        .bind(tenant)
+        .execute(tx.as_conn())
+        .await?;
 
     sqlx::query(
         "INSERT INTO alert_rules (tenant_id, kind, enabled) VALUES ($1, 'job_failed', true)",

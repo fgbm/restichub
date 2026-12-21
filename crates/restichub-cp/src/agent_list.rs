@@ -192,7 +192,7 @@ pub async fn list_agents(
         items: result
             .agents
             .iter()
-            .map(|agent| AgentView::new(agent, now))
+            .map(|agent| AgentView::new(agent, now, state.host_files()))
             .collect(),
         next_cursor,
         total: result.total,

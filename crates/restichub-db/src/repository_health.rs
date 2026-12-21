@@ -40,7 +40,7 @@ pub async fn health(
                           AND (j.lock_reported OR j.attempt > 0 OR j.stale_lock_since IS NOT NULL)) \
                     AS lock_held, \
                 EXISTS (SELECT 1 FROM jobs j WHERE j.tenant_id = r.tenant_id \
-                          AND j.repository_id = r.id AND j.status IN ('queued', 'sent', 'running') \
+                          AND j.repository_id = r.id \
                           AND j.stale_lock_since IS NOT NULL) AS lock_stale, \
                 c.finished_at AS check_finished_at, c.status AS check_status, \
                 CASE WHEN NOT s.truncated THEN s.count END AS snapshot_count \

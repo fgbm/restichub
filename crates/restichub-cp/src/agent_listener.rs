@@ -1,10 +1,11 @@
 //! The agent listener: the gRPC stream and the enrollment endpoint over TLS (ADR-0026).
 //!
-//! The listener has its own port. It serves the bidirectional `AgentService.Connect` stream and the
-//! enrollment endpoint `POST /agent/v1/enroll` on one port (ADR-0026). The TLS layer requests a
-//! client certificate but does not require one; the enrollment handler accepts a request without a
-//! certificate and the `Connect` handler enforces mTLS. The listener speaks TLS 1.3 with rustls and
-//! offers the ALPN protocols `h2` (the stream) and `http/1.1` (the enrollment).
+//! The listener has its own port. It serves the bidirectional `AgentService.Connect` stream, the
+//! enrollment endpoint `POST /agent/v1/enroll` and the files for the hosts (ADR-0026, ADR-0057).
+//! The TLS layer requests a client certificate but does not require one; the enrollment handler
+//! accepts a request without a certificate and the `Connect` handler enforces mTLS. The listener
+//! speaks TLS 1.3 with rustls and offers the ALPN protocols `h2` (the stream) and `http/1.1` (the
+//! enrollment and the files).
 //!
 //! The control plane terminates TLS before the gRPC server, so the peer address and the client
 //! certificates reach the handler through a request extension. The client chain is verified against
@@ -146,21 +147,23 @@ pub enum ListenerError {
     },
 }
 
-/// Builds the routes of the agent listener: the gRPC service and the enrollment route (ADR-0026).
+/// Builds the routes of the agent listener: the gRPC service, the enrollment route (ADR-0026) and
+/// the files for the hosts (ADR-0057).
 ///
-/// The tonic `Routes` wraps an axum router, so the gRPC service and the enrollment endpoint share
-/// one listener. The enrollment route keeps the 16 KiB body limit.
+/// The tonic `Routes` wraps an axum router, so they share one listener. The enrollment route keeps
+/// the 16 KiB body limit.
 pub fn agent_routes(state: AppState) -> tonic::service::Routes {
     let mut routes = tonic::service::Routes::new(crate::agent_stream::agent_service(state.clone()));
-    let enrollment = Router::new()
+    let http = Router::new()
         .route(
             "/agent/v1/enroll",
             post(crate::enrollment::enroll).layer(DefaultBodyLimit::max(BODY_LIMIT)),
         )
+        .merge(crate::host_files::agent_listener_routes())
         .with_state(state);
     let router = routes.axum_router_mut();
     *router = std::mem::take(router)
-        .merge(enrollment)
+        .merge(http)
         .layer(middleware::from_fn(inject_peer));
     routes
 }

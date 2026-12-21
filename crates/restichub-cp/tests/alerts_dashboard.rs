@@ -130,11 +130,10 @@ async fn ac_mn_09_dashboard_overview() {
         .await
         .expect("hold the lock");
     tx.commit().await.expect("commit");
-    let stale = seed_job(db.database(), tenant, online, repository).await;
     let mut tx = scoped(&db, tenant).await;
     sqlx::query("UPDATE jobs SET stale_lock_since = $2 WHERE id = $1")
-        .bind(stale.as_uuid())
-        .bind(now - Duration::minutes(5))
+        .bind(failed.as_uuid())
+        .bind(now - Duration::minutes(65))
         .execute(&mut *tx)
         .await
         .expect("stale lock");
@@ -202,6 +201,7 @@ async fn ac_mn_09_dashboard_overview() {
         .iter()
         .filter_map(|alert| alert["kind"].as_str())
         .collect();
+    assert!(kinds.contains(&"stale_lock"), "{kinds:?}");
     assert!(kinds.contains(&"rpo_violated"), "{kinds:?}");
     assert!(kinds.contains(&"job_failed"), "{kinds:?}");
     assert!(body["alerts"]["total"].as_u64().expect("total") >= 2);

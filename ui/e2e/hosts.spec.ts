@@ -9,9 +9,7 @@ async function signIn(page: Page): Promise<void> {
 	await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();
 }
 
-test('ac_in_04 the hosts screen creates an enrollment token and shows it once', async ({
-	page
-}) => {
+test('ac_in_04 the hosts screen shows the install commands one time', async ({ page }) => {
 	await signIn(page);
 	await page.getByRole('link', { name: 'Hosts' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Hosts' })).toBeVisible();
@@ -20,17 +18,26 @@ test('ac_in_04 the hosts screen creates an enrollment token and shows it once', 
 
 	await page.getByRole('button', { name: 'Add host' }).click();
 	await page.locator('#host-labels').fill('web');
-	await page.getByRole('button', { name: 'Create token' }).click();
+	await page.getByRole('button', { name: 'Show the command' }).click();
 
 	const origin = await page.evaluate(() => window.location.origin);
 	const value = 're_EXAMPLEONLYVALUE00000000000000000000000000';
-	const fields = page.locator('.copy-field input');
-	await expect(fields.first()).toHaveValue(value);
+	const dialog = page.getByRole('dialog', { name: 'Install the agent on the host' });
+	const command = dialog.locator('.command__text:visible');
 	// The command carries this installation URL, not a placeholder (ADR-0032).
-	await expect(fields.nth(1)).toHaveValue(
-		`restichub-agent register --url ${origin} --token ${value}`
+	const options = `--url ${origin} --token ${value} --restic-source github`;
+	await expect(command).toHaveText(
+		`curl -fsSL ${origin}/download/agent-install.sh | sudo sh -s -- ${options}`
 	);
-	await expect(page.getByText('The token works once and expires in one hour.')).toBeVisible();
+	await dialog.getByRole('tab', { name: 'Windows' }).click();
+	await expect(command).toContainText(
+		`(iwr -UseBasicParsing ${origin}/download/agent-install.ps1).Content)) ${options}`
+	);
+	await expect(dialog.getByText('This command appears one time only')).toBeVisible();
+
+	await dialog.getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByText('Pending registrations')).toBeVisible();
+	await expect(page.getByText(value)).toHaveCount(0);
 });
 
 test('a created registration appears pending and a cancel removes it', async ({ page }) => {
@@ -40,8 +47,8 @@ test('a created registration appears pending and a cancel removes it', async ({ 
 
 	await page.getByRole('button', { name: 'Add host' }).click();
 	await page.locator('#host-labels').fill('web');
-	await page.getByRole('button', { name: 'Create token' }).click();
-	await page.locator('.copy-field').first().waitFor();
+	await page.getByRole('button', { name: 'Show the command' }).click();
+	await page.locator('.command:visible').waitFor();
 	await page.getByRole('button', { name: 'Done' }).click();
 
 	await expect(page.getByText('Pending registrations')).toBeVisible();
@@ -56,7 +63,7 @@ test('a created registration appears pending and a cancel removes it', async ({ 
 	await expect(page.getByText('Pending registrations')).toBeHidden();
 });
 
-test('an Admin renames a host', async ({ page }) => {
+test('ac_id_12 an Admin edits the name and the labels of a host', async ({ page }) => {
 	await page.addInitScript(() => localStorage.setItem('restichub.mock.agents', 'sample'));
 	await signIn(page);
 	await page
@@ -66,13 +73,17 @@ test('an Admin renames a host', async ({ page }) => {
 	await page.getByText('win-fs01', { exact: true }).waitFor();
 
 	await page.getByRole('button', { name: 'More actions for win-fs01', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Rename' }).click();
+	await page.getByRole('menuitem', { name: 'Edit' }).click();
 
-	const dialog = page.getByRole('dialog', { name: 'Rename the host' });
-	await dialog.locator('#host-rename').fill('win-fs01-renamed');
-	await dialog.getByRole('button', { name: 'Rename' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Edit the host' });
+	await dialog.locator('#host-name').fill('win-fs01-renamed');
+	await dialog.getByRole('button', { name: 'Remove prod' }).click();
+	await dialog.getByRole('button', { name: 'Remove files' }).click();
+	await dialog.locator('#host-edit-labels').fill('backup-test ');
+	await dialog.getByRole('button', { name: 'Save' }).click();
 
 	await expect(page.getByText('win-fs01-renamed', { exact: true })).toBeVisible();
+	await expect(page.getByText('backup-test', { exact: true })).toBeVisible();
 });
 
 test('the hosts list fits 1440 px without a horizontal scroll (FR-ID-11)', async ({ page }) => {
@@ -115,10 +126,10 @@ test('a host page shows the host and its dangerous actions open small dialogs', 
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dialog).toBeHidden();
 
-	await page.getByRole('button', { name: 'Rename' }).click();
-	const rename = page.getByRole('dialog', { name: 'Rename the host' });
-	await rename.locator('#host-rename').fill('srv-db-02');
-	await rename.getByRole('button', { name: 'Rename' }).click();
+	await page.getByRole('button', { name: 'Edit' }).click();
+	const edit = page.getByRole('dialog', { name: 'Edit the host' });
+	await edit.locator('#host-name').fill('srv-db-02');
+	await edit.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'srv-db-02' })).toBeVisible();
 });
 

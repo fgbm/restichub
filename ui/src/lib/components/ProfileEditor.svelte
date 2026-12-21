@@ -1,8 +1,19 @@
+<script module lang="ts">
+	// A create opens the page of the new profile, and its warnings follow it there once.
+	let createdWarnings: { id: string; warnings: ProfileWarning[] } | null = null;
+
+	function takeCreatedWarnings(profileId: string | null): ProfileWarning[] {
+		const taken = createdWarnings;
+		createdWarnings = null;
+		return taken && taken.id === profileId ? taken.warnings : [];
+	}
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError, fieldError, service } from '#lib/api/index.ts';
+	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
 	import { latest } from '#lib/latest.ts';
 	import { nameError } from '#lib/names.ts';
 	import type {
@@ -12,9 +23,11 @@
 		JobLimitDefaults,
 		JobTemplate,
 		Plan,
+		PlanWarning,
 		PreviewRequest,
 		PreviewResponse,
 		Profile,
+		ProfileImportDraft,
 		ProfileWarning,
 		Repository,
 		ScriptTemplate,
@@ -26,6 +39,7 @@
 	import RepositoryPicker from './RepositoryPicker.svelte';
 	import RetentionEditor from './RetentionEditor.svelte';
 	import RichText from './RichText.svelte';
+	import ScriptReview from './ScriptReview.svelte';
 	import ScriptsEditor from './ScriptsEditor.svelte';
 	import VariableTags from './VariableTags.svelte';
 	import VariableTextarea from './VariableTextarea.svelte';
@@ -51,17 +65,31 @@
 		blankParameter,
 		declaredParameters,
 		draftFromProfile,
+		draftPaths,
 		emptyDraft,
 		enabledCount,
+		lockedSystems,
 		parameterUses,
+		PATH_FIELDS,
 		settingsOf,
 		splitLines,
 		summarize,
 		minutesToHours,
+		withSystem,
 		MAX_TAGS
 	} from '#lib/profile-form.ts';
-	import type { ProfileDraft, ProfileParameterDraft, SummaryKey } from '#lib/profile-form.ts';
+	import { SYSTEMS, hostSystemReason, isSystem, systemName } from '#lib/profile-system.ts';
+	import type { SystemChoice } from '#lib/profile-system.ts';
+	import type { ProfileDraft, ProfileParameterDraft } from '#lib/profile-form.ts';
 	import {
+		SECTION_TITLES,
+		mismatchText,
+		profileSection,
+		profileSectionTitle,
+		warningText
+	} from '#lib/profile-warnings.ts';
+	import {
+		PLAN_LINKS,
 		isParameterName,
 		overridingPlans,
 		parameterNameError,
@@ -74,15 +102,17 @@
 	import { loadPreference, savePreference } from '#lib/stores/ui-preferences.svelte.ts';
 	import { getSession } from '#lib/stores/session.svelte.ts';
 	import { pushToast } from '#lib/stores/toasts.svelte.ts';
-	import type { MessageKey } from '#lib/i18n/index.ts';
 
 	let {
 		profileId = null,
-		copyFrom = null
+		copyFrom = null,
+		imported = null
 	}: {
 		profileId?: string | null;
 		/** A new profile starts as a copy of this profile. */
 		copyFrom?: string | null;
+		/** A new profile starts from a checked import document (AC-PF-11). */
+		imported?: ProfileImportDraft | null;
 	} = $props();
 
 	const SECTIONS = SUMMARY_ORDER;
@@ -104,6 +134,7 @@
 	let formError = $state<string | null>(null);
 	let formProblem = $state<ApiProblem | null>(null);
 	let warnings = $state<ProfileWarning[]>([]);
+	let planWarnings = $state<PlanWarning[]>([]);
 	let copied = $state(false);
 	const open = rememberSections(
 		'profile',
@@ -138,22 +169,24 @@
 		JSON.stringify([draft.name, settingsOf(draft, { canEditScripts: true, existing })])
 	);
 	const dirty = $derived(!loading && stateKey !== baseline);
-	// A copy is a record that is not saved yet, even before the first change.
-	const unsavedCopy = $derived(Boolean(copyFrom) && !existing && !loading);
-	const allOpen = $derived(SECTIONS.every((key) => open[key]));
+	// A copy or an import is a record that is not saved yet, even before the first change.
+	const unsavedCopy = $derived((Boolean(copyFrom) || Boolean(imported)) && !existing && !loading);
 
-	const titles: Record<SummaryKey, MessageKey> = {
-		basics: 'pe.section.basics',
-		paths: 'pe.section.paths',
-		excludes: 'pe.section.excludes',
-		tags: 'profiles.tags',
-		options: 'pe.section.options',
-		retention: 'profiles.retention',
-		check: 'pe.section.check',
-		scripts: 'pe.section.scripts',
-		parameters: 'pe.section.parameters',
-		limits: 'pe.section.limits'
-	};
+	// The person reads each imported script before the save. A change of a script, of its order or of
+	// a parameter voids the confirmation (AC-PF-13).
+	const reviewSettings = $derived(settingsOf(draft, { canEditScripts: true, existing }));
+	const reviewNeeded = $derived(Boolean(imported) && reviewSettings.scripts.length > 0);
+	const reviewKey = $derived(JSON.stringify([reviewSettings.scripts, reviewSettings.parameters]));
+	let reviewedKey = $state<string | null>(null);
+	let reviewOpen = $state(false);
+	const reviewPending = $derived(reviewNeeded && reviewedKey !== reviewKey);
+
+	function confirmReview(): void {
+		reviewedKey = reviewKey;
+		reviewOpen = false;
+		void save();
+	}
+	const allOpen = $derived(SECTIONS.every((key) => open[key]));
 
 	function messageOf(problem: unknown): string {
 		if (problem instanceof ApiError) return tErrorCode(problem.code) ?? problem.title;
@@ -182,19 +215,6 @@
 			repositories = repositoryList;
 			agents = agentList;
 			plans = planList;
-			// The commands panel opens with the host that the person kept, else the host of the first
-			// plan of the profile, else the first online host (AC-UI-11).
-			const active = agentList.filter((agent) => agent.status === 'active');
-			if (!active.some((agent) => agent.id === commandHostId)) {
-				const planned = profileId
-					? planList.find((plan) => plan.profile_id === profileId)?.agent_id
-					: undefined;
-				commandHostId =
-					active.find((agent) => agent.id === planned)?.id ??
-					active.find((agent) => agent.online)?.id ??
-					active[0]?.id ??
-					'';
-			}
 			commandRepositoryId =
 				repositoryList.find((item) => item.initialized)?.id ?? repositoryList[0]?.id ?? '';
 			if (profileId) {
@@ -207,7 +227,9 @@
 				draft = draftFromProfile(found);
 			} else {
 				const source = copyFrom ? profileList.find((item) => item.id === copyFrom) : undefined;
-				if (source) {
+				if (imported) {
+					draft = draftFromProfile(imported);
+				} else if (source) {
 					draft = draftFromProfile(source);
 					draft.name = t('profiles.copyName', { name: source.name });
 				} else {
@@ -243,7 +265,10 @@
 		scriptCount = count;
 	});
 
-	onMount(load);
+	onMount(() => {
+		warnings = takeCreatedWarnings(profileId);
+		void load();
+	});
 
 	// The list file stays folded until it holds a value or an error.
 	$effect(() => {
@@ -252,24 +277,12 @@
 
 	// A section that holds a server error opens, so the message is not hidden.
 	$effect(() => {
-		const field = formProblem?.field ?? '';
-		const target: [string, string][] = [
-			['name', 'basics'],
-			['paths', 'paths'],
-			['excludes', 'excludes'],
-			['exclude_files', 'excludes'],
-			['tags', 'tags'],
-			['options.limit', 'options'],
-			['options.stall', 'limits'],
-			['options.max', 'limits'],
-			['retention', 'retention'],
-			['check', 'check'],
-			['scripts', 'scripts'],
-			['parameters', 'parameters']
-		];
-		const hit = target.find(([prefix]) => field.startsWith(prefix));
-		if (hit) open[hit[1]] = true;
+		const section = profileSection(formProblem?.field ?? '');
+		if (section) open[section] = true;
 	});
+
+	// Two operating systems can stop at different fields of one section with the same text.
+	const warningTexts = $derived([...new Set(warnings.map(warningText))]);
 
 	function setAll(value: boolean): void {
 		for (const key of SECTIONS) open[key] = value;
@@ -365,6 +378,10 @@
 	let confirmOverrides = $state(false);
 
 	function requestSave(): void {
+		if (reviewPending) {
+			reviewOpen = true;
+			return;
+		}
 		if (lostOverrides) {
 			confirmOverrides = true;
 			return;
@@ -383,9 +400,16 @@
 				? await service.updateProfile(existing.id, request as UpdateProfileRequest)
 				: await service.createProfile(request as CreateProfileRequest);
 			pushToast('success', t(existing ? 'profiles.updated' : 'profiles.created'));
-			if (response.warnings.length > 0) {
+			if (response.warnings.length > 0 && !existing) {
+				const id = response.profile.id;
+				createdWarnings = { id, warnings: response.warnings };
+				await goto(resolve('/(app)/profiles/[id]', { id }), { replace: true });
+				return;
+			}
+			if (response.warnings.length > 0 || response.plan_warnings.length > 0) {
 				// The warnings stay on the page. The operator reads them before leaving.
 				warnings = response.warnings;
+				planWarnings = response.plan_warnings;
 				existing = response.profile;
 				baseline = stateKey;
 				return;
@@ -393,7 +417,8 @@
 			await goto(resolve('/(app)/profiles'));
 		} catch (problem) {
 			formProblem = problemOf(problem);
-			formError = formProblem ? null : messageOf(problem);
+			if (!formProblem) formError = messageOf(problem);
+			else if (!plansRefusal(formProblem)) formError = saveError(formProblem, profileSectionTitle);
 		} finally {
 			saving = false;
 		}
@@ -403,7 +428,7 @@
 	const refused = $derived(plansRefusal(formProblem));
 
 	const resultItems = $derived<KeyValueItem[]>(
-		SUMMARY_ORDER.map((key) => ({ key, label: t(titles[key]), value: summaries[key].text }))
+		SUMMARY_ORDER.map((key) => ({ key, label: t(SECTION_TITLES[key]), value: summaries[key].text }))
 	);
 
 	// The server compiles the draft for one host, so the panel shows the same command that the agent
@@ -414,7 +439,7 @@
 	let previewProblem = $state<ApiProblem | null>(null);
 	const previewRequests = latest();
 	// AC-UI-11 keeps the host of the commands panel for the browser.
-	let commandHostId = $state(
+	let chosenHostId = $state(
 		loadPreference(
 			'browser',
 			'commands.host',
@@ -424,8 +449,28 @@
 	);
 	let commandRepositoryId = $state('');
 
+	const paths = $derived(draftPaths(draft));
+	function commandHostReason(host: { os: string }): string | null {
+		return hostSystemReason(host, paths);
+	}
+	// The panel shows the host that the person kept, else the host of the first plan of the profile,
+	// else the first online host; each one only when it fits the systems of the draft (FR-PF-14).
+	const commandHostId = $derived.by(() => {
+		const fitting = activeHosts.filter((host) => !commandHostReason(host));
+		const planned = profileId
+			? plans.find((plan) => plan.profile_id === profileId)?.agent_id
+			: undefined;
+		return (
+			fitting.find((host) => host.id === chosenHostId)?.id ??
+			fitting.find((host) => host.id === planned)?.id ??
+			fitting.find((host) => host.online)?.id ??
+			fitting[0]?.id ??
+			''
+		);
+	});
+
 	function selectCommandHost(id: string): void {
-		commandHostId = id;
+		chosenHostId = id;
 		savePreference('browser', 'commands.host', id);
 	}
 
@@ -485,11 +530,27 @@
 		return () => clearTimeout(timer);
 	});
 
-	const hasPaths = $derived(
-		[draft.pathsAll, draft.pathsWindows, draft.pathsLinux, draft.pathsMacos].some(
-			(text) => text.trim() !== ''
-		)
+	const hasPaths = $derived(Object.values(paths).some((list) => list.length > 0));
+
+	const singleField = $derived(isSystem(draft.system) ? PATH_FIELDS[draft.system] : null);
+	const systemOptions = $derived.by<SelectOption[]>(() => {
+		const locked = lockedSystems(draft);
+		return [...SYSTEMS, 'several' as const].map((value) => ({
+			value,
+			label: systemName(value),
+			disabled: isSystem(value) && locked.includes(value)
+		}));
+	});
+	const systemHelp = $derived(
+		draft.system === ''
+			? t('pe.system.helpNone')
+			: draft.system === 'several'
+				? t('pe.system.helpSeveral')
+				: t('pe.system.helpOne', { system: systemName(draft.system) })
 	);
+	function selectSystem(event: Event): void {
+		draft = withSystem(draft, (event.currentTarget as HTMLSelectElement).value as SystemChoice);
+	}
 
 	async function copyCommands(): Promise<void> {
 		const commands = previewResult?.steps.map((step) => step.command) ?? [];
@@ -613,6 +674,15 @@
 		{#if formError}
 			<Alert tone="danger" title={formError} />
 		{/if}
+		{#if reviewPending}
+			<Alert tone="attention" title={t('pe.review.banner')}>
+				{#snippet actions()}
+					<Button size="sm" icon="eye" onclick={() => (reviewOpen = true)}>
+						{t('pe.review.open')}
+					</Button>
+				{/snippet}
+			</Alert>
+		{/if}
 		{#if refused}
 			<Alert tone="danger" title={t('pe.param.refusedTitle', { names: refused.names.join(', ') })}>
 				<ul class="blockers">
@@ -634,9 +704,24 @@
 		{#if warnings.length > 0}
 			<Alert tone="attention" title={t('profiles.warningsTitle')}>
 				<ul class="warnings">
-					{#each warnings as warning (warning.field + warning.reason + (warning.os ?? ''))}
-						<li>{warning.field} · {warning.reason}{warning.os ? ` · ${warning.os}` : ''}</li>
+					{#each warningTexts as text (text)}
+						<li>{text}</li>
 					{/each}
+				</ul>
+			</Alert>
+		{/if}
+		{#if planWarnings.length > 0}
+			<Alert tone="attention" title={t('profiles.planWarningsTitle')}>
+				<ul class="warnings">
+					{#each planWarnings.slice(0, PLAN_LINKS) as plan (plan.plan_id)}
+						<li>
+							<a href={resolve('/(app)/plans/[id]', { id: plan.plan_id })}>{plan.name}</a>
+							· {mismatchText(plan.field, plan.reason)}
+						</li>
+					{/each}
+					{#if planWarnings.length > PLAN_LINKS}
+						<li>{t('deleteBlocked.more', { n: planWarnings.length - PLAN_LINKS })}</li>
+					{/if}
 				</ul>
 			</Alert>
 		{/if}
@@ -649,7 +734,7 @@
 
 	<ProfileSection
 		id="basics"
-		title={t(titles.basics)}
+		title={t(SECTION_TITLES.basics)}
 		summary={summaries.basics.text}
 		state={summaries.basics.state}
 		required
@@ -667,65 +752,90 @@
 
 	<ProfileSection
 		id="paths"
-		title={t(titles.paths)}
+		title={t(SECTION_TITLES.paths)}
 		summary={summaries.paths.text}
 		state={summaries.paths.state}
 		required
 		bind:open={open.paths}
 	>
 		<p class="lead">{t('pe.paths.lead')}</p>
-		<VariableTextarea
-			id="profile-paths-all"
-			label={t('profiles.pathsAll')}
-			help={t('pe.vars.help')}
-			error={fieldError(formProblem, 'paths.all') ?? secretReferenceIn(draft.pathsAll)}
-			rows={2}
-			parameters={listParameters}
-			labels={hostLabelKeys}
-			ondeclare={declareParameter}
-			bind:value={draft.pathsAll}
+		<Select
+			id="profile-system"
+			label={t('pe.system.label')}
+			help={systemHelp}
+			placeholder={t('profiles.system.choose')}
+			options={systemOptions}
+			value={draft.system}
+			onchange={selectSystem}
 		/>
-		{@render parameterHint(undeclaredIn(draft.pathsAll))}
-		<div class="grid3">
+		{#if singleField}
 			<VariableTextarea
-				id="profile-paths-windows"
-				label={t('profiles.pathsWindows')}
-				error={fieldError(formProblem, 'paths.windows') ?? secretReferenceIn(draft.pathsWindows)}
-				rows={3}
+				id="profile-paths-{draft.system}"
+				label={t('pe.paths.single')}
+				help={t('pe.vars.help')}
+				error={fieldError(formProblem, `paths.${draft.system}`) ??
+					secretReferenceIn(draft[singleField])}
+				rows={4}
 				parameters={listParameters}
 				labels={hostLabelKeys}
 				ondeclare={declareParameter}
-				bind:value={draft.pathsWindows}
+				bind:value={draft[singleField]}
 			/>
-			{@render parameterHint(undeclaredIn(draft.pathsWindows))}
+			{@render parameterHint(undeclaredIn(draft[singleField]))}
+		{:else if draft.system === 'several'}
 			<VariableTextarea
-				id="profile-paths-linux"
-				label={t('profiles.pathsLinux')}
-				error={fieldError(formProblem, 'paths.linux') ?? secretReferenceIn(draft.pathsLinux)}
-				rows={3}
+				id="profile-paths-all"
+				label={t('profiles.pathsAll')}
+				help={t('pe.vars.help')}
+				error={fieldError(formProblem, 'paths.all') ?? secretReferenceIn(draft.pathsAll)}
+				rows={2}
 				parameters={listParameters}
 				labels={hostLabelKeys}
 				ondeclare={declareParameter}
-				bind:value={draft.pathsLinux}
+				bind:value={draft.pathsAll}
 			/>
-			{@render parameterHint(undeclaredIn(draft.pathsLinux))}
-			<VariableTextarea
-				id="profile-paths-macos"
-				label={t('profiles.pathsMacos')}
-				error={fieldError(formProblem, 'paths.macos') ?? secretReferenceIn(draft.pathsMacos)}
-				rows={3}
-				parameters={listParameters}
-				labels={hostLabelKeys}
-				ondeclare={declareParameter}
-				bind:value={draft.pathsMacos}
-			/>
-			{@render parameterHint(undeclaredIn(draft.pathsMacos))}
-		</div>
+			{@render parameterHint(undeclaredIn(draft.pathsAll))}
+			<div class="grid3">
+				<VariableTextarea
+					id="profile-paths-windows"
+					label={t('profiles.pathsWindows')}
+					error={fieldError(formProblem, 'paths.windows') ?? secretReferenceIn(draft.pathsWindows)}
+					rows={3}
+					parameters={listParameters}
+					labels={hostLabelKeys}
+					ondeclare={declareParameter}
+					bind:value={draft.pathsWindows}
+				/>
+				{@render parameterHint(undeclaredIn(draft.pathsWindows))}
+				<VariableTextarea
+					id="profile-paths-linux"
+					label={t('profiles.pathsLinux')}
+					error={fieldError(formProblem, 'paths.linux') ?? secretReferenceIn(draft.pathsLinux)}
+					rows={3}
+					parameters={listParameters}
+					labels={hostLabelKeys}
+					ondeclare={declareParameter}
+					bind:value={draft.pathsLinux}
+				/>
+				{@render parameterHint(undeclaredIn(draft.pathsLinux))}
+				<VariableTextarea
+					id="profile-paths-macos"
+					label={t('profiles.pathsMacos')}
+					error={fieldError(formProblem, 'paths.macos') ?? secretReferenceIn(draft.pathsMacos)}
+					rows={3}
+					parameters={listParameters}
+					labels={hostLabelKeys}
+					ondeclare={declareParameter}
+					bind:value={draft.pathsMacos}
+				/>
+				{@render parameterHint(undeclaredIn(draft.pathsMacos))}
+			</div>
+		{/if}
 	</ProfileSection>
 
 	<ProfileSection
 		id="excludes"
-		title={t(titles.excludes)}
+		title={t(SECTION_TITLES.excludes)}
 		summary={summaries.excludes.text}
 		state={summaries.excludes.state}
 		switchable
@@ -763,7 +873,7 @@
 
 	<ProfileSection
 		id="tags"
-		title={t(titles.tags)}
+		title={t(SECTION_TITLES.tags)}
 		summary={summaries.tags.text}
 		state={summaries.tags.state}
 		switchable
@@ -788,7 +898,7 @@
 
 	<ProfileSection
 		id="options"
-		title={t(titles.options)}
+		title={t(SECTION_TITLES.options)}
 		summary={summaries.options.text}
 		state={summaries.options.state}
 		switchable
@@ -796,11 +906,15 @@
 		bind:open={open.options}
 	>
 		<div class="checks">
-			<Checkbox
-				label={t('profiles.options.vss')}
-				help={t('pe.options.vssHelp')}
-				bind:checked={draft.vss}
-			/>
+			{#if draft.system === 'windows' || draft.vss}
+				<Checkbox
+					label={t('profiles.options.vss')}
+					help={draft.system === 'windows'
+						? t('pe.options.vssHelp')
+						: t('pe.options.vssOtherSystem')}
+					bind:checked={draft.vss}
+				/>
+			{/if}
 			<Checkbox
 				label={t('profiles.options.oneFileSystem')}
 				help={t('pe.options.oneFsHelp')}
@@ -841,7 +955,7 @@
 
 	<ProfileSection
 		id="retention"
-		title={t(titles.retention)}
+		title={t(SECTION_TITLES.retention)}
 		summary={summaries.retention.text}
 		state={summaries.retention.state}
 		switchable
@@ -853,7 +967,7 @@
 
 	<ProfileSection
 		id="check"
-		title={t(titles.check)}
+		title={t(SECTION_TITLES.check)}
 		summary={summaries.check.text}
 		state={summaries.check.state}
 		switchable
@@ -874,7 +988,7 @@
 
 	<ProfileSection
 		id="scripts"
-		title={t(titles.scripts)}
+		title={t(SECTION_TITLES.scripts)}
 		summary={summaries.scripts.text}
 		state={summaries.scripts.state}
 		switchable
@@ -901,7 +1015,7 @@
 
 	<ProfileSection
 		id="parameters"
-		title={t(titles.parameters)}
+		title={t(SECTION_TITLES.parameters)}
 		summary={summaries.parameters.text}
 		state={summaries.parameters.state}
 		badge={draft.parameters.length > 0 ? String(draft.parameters.length) : undefined}
@@ -967,7 +1081,7 @@
 
 	<ProfileSection
 		id="limits"
-		title={t(titles.limits)}
+		title={t(SECTION_TITLES.limits)}
 		summary={summaries.limits.text}
 		state={summaries.limits.state}
 		bind:open={open.limits}
@@ -1021,6 +1135,7 @@
 				<HostPicker
 					id="commands-host"
 					hosts={activeHosts}
+					reason={commandHostReason}
 					value={commandHostId}
 					onchange={selectCommandHost}
 				/>
@@ -1080,6 +1195,15 @@
 		{/snippet}
 	</SidePanel>
 </RecordPage>
+
+{#if reviewNeeded}
+	<ScriptReview
+		bind:open={reviewOpen}
+		scripts={reviewSettings.scripts}
+		parameters={reviewSettings.parameters}
+		onconfirm={confirmReview}
+	/>
+{/if}
 
 <ConfirmDialog
 	bind:open={confirmOverrides}
@@ -1162,7 +1286,6 @@
 	.warnings {
 		margin: 0;
 		padding-left: var(--rh-space-4);
-		font-family: var(--rh-font-mono);
 		font-size: var(--rh-font-size-sm);
 	}
 

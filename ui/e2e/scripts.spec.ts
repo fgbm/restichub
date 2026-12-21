@@ -79,7 +79,7 @@ test('a script is added from a template and the host without the trust mode is n
 		page.getByText('These hosts did not turn on the trust mode: win-fs01.')
 	).toBeVisible();
 	await expect(page.locator('input[readonly]')).toHaveValue(
-		'restichub-agent.exe trust-server-scripts --enable'
+		'& "$env:ProgramFiles\\ResticHub\\Agent\\restichub-agent.exe" trust-server-scripts --enable'
 	);
 });
 
@@ -157,7 +157,7 @@ test('the host page shows the trust mode and the command', async ({ page }) => {
 	await page.getByRole('link', { name: 'win-fs01', exact: true }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'win-fs01' })).toBeVisible();
 	await expect(page.locator('#scripts input[readonly]')).toHaveValue(
-		'restichub-agent.exe trust-server-scripts --enable'
+		'& "$env:ProgramFiles\\ResticHub\\Agent\\restichub-agent.exe" trust-server-scripts --enable'
 	);
 	// The breadcrumb is the way back (UI principles 1.1).
 	await page

@@ -12,7 +12,7 @@
 #   bench.sh stop       stop the containers and keep the state
 #   bench.sh reset      remove the containers, the volumes and the state directory
 #
-# Settings (environment): AGENTS_A, AGENTS_B (restic 0.18.1 and 0.19.1 hosts, default 10 each),
+# Settings (environment): AGENTS_A, AGENTS_B (restic 0.18.1 and 0.20.0 hosts, default 10 each),
 # PLAN_PERIOD_MIN (backup period in minutes, default 15), RETENTION_CRON, CHECK_CRON,
 # NO_PLANS=1 (no repository, no plan: the idle host of AC-AG-02), COMPOSE_PROJECT_NAME,
 # CP_WEB_PORT, CP_AGENT_PORT.
@@ -51,7 +51,7 @@ fetch_restic() {
 
 build() {
 	fetch_restic "${RESTIC_A:-0.18.1}"
-	fetch_restic "${RESTIC_B:-0.19.1}"
+	fetch_restic "${RESTIC_B:-0.20.0}"
 	export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 	DOCKER_BUILDKIT=1 dc build "$@"
 }
@@ -106,7 +106,9 @@ write_tokens() {
 	done
 }
 
-connected_agents() { api GET '/api/v1/agents?limit=200' | jq '[.items[] | select(.status == "online" or .status == "connected" or .status == "active")] | length'; }
+connected_agents() { api GET '/api/v1/agents?limit=200' | jq '[.items[] | select(.online)] | length'; }
+agents_ready() { [ "$(connected_agents)" -ge "$1" ]; }
+job_succeeded() { [ "$(api GET "/api/v1/jobs/$1" | jq -r .status)" = succeeded ]; }
 
 setup() {
 	local count="${AGENTS_A:-10}"
@@ -119,7 +121,7 @@ setup() {
 		write_tokens "$count"
 	fi
 	log "waiting for $count agents"
-	wait_for 600 "$count agents" bash -c "$(declare -f api); $(declare -f connected_agents); web='$web'; jar='$jar'; csrf=(-H 'x-restichub-csrf: 1'); [ \"\$(connected_agents)\" -ge $count ]"
+	wait_for 600 "$count agents" agents_ready "$count"
 
 	if [ "${NO_PLANS:-0}" = 1 ]; then
 		log "no plans: the agents stay connected and idle"
@@ -135,7 +137,7 @@ setup() {
 			'{name:"bench",backend:{kind:"rest",endpoint:"http://rest-server:8000/bench"},password:$p,maintenance_agent_id:$a}')" | jq -r '.id // .repository.id')"
 	fi
 	init_job="$(api POST "/api/v1/repositories/$repo_id/init" '{}' | jq -r .id)"
-	wait_for 180 "the repository init" bash -c "$(declare -f api); web='$web'; jar='$jar'; csrf=(-H 'x-restichub-csrf: 1'); [ \"\$(api GET /api/v1/jobs/$init_job | jq -r .status)\" = succeeded ]"
+	wait_for 180 "the repository init" job_succeeded "$init_job"
 	echo "$repo_id" >"$state_dir/repository-id"
 
 	i=0

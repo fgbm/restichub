@@ -1,7 +1,7 @@
 //! The failure state that a plan row and a maintenance schedule row share (FR-SC-12).
 //!
 //! The scheduler records a failed pass on the row. The columns are `schedule_failure`,
-//! `failed_since`, `retry_after` and `failure_attempts`; the migration 0060 explains them.
+//! `failed_since`, `retry_after` and `failure_attempts`; the migration 0062 explains them.
 
 use time::OffsetDateTime;
 

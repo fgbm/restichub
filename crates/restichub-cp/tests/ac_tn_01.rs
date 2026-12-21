@@ -97,7 +97,10 @@ const FIXTURES: &[(&str, Fixture)] = &[
     ("/api/v1/setup", Fixture::Exempt),
     ("/api/v1/setup/status", Fixture::Exempt),
     ("/api/v1/instance", Fixture::Exempt),
+    ("/api/v1/about", Fixture::Exempt),
     ("/agent/v1/enroll", Fixture::Exempt),
+    ("/download/{file}", Fixture::Exempt),
+    ("/download/restic/{file}", Fixture::Exempt),
     ("/api/v1/audit", Fixture::Collection),
     ("/api/v1/platform/audit", Fixture::Platform),
     (
@@ -124,6 +127,7 @@ const FIXTURES: &[(&str, Fixture)] = &[
     ("/api/v1/agents", Fixture::Collection),
     ("/api/v1/agents/{id}", Fixture::Object(Object::Agent)),
     ("/api/v1/agents/{id}/revoke", Fixture::Object(Object::Agent)),
+    ("/api/v1/agents/{id}/update", Fixture::Object(Object::Agent)),
     (
         "/api/v1/agents/{id}/reenroll",
         Fixture::Object(Object::Agent),
@@ -194,6 +198,7 @@ const FIXTURES: &[(&str, Fixture)] = &[
     ("/api/v1/jobs/{id}/logs", Fixture::Object(Object::Job)),
     ("/api/v1/profiles", Fixture::Collection),
     ("/api/v1/profiles/defaults", Fixture::Collection),
+    ("/api/v1/profiles/import/validate", Fixture::Exempt),
     ("/api/v1/profiles/{id}", Fixture::Object(Object::Profile)),
     // The draft preview names the agent, the stored profile and the repository in the body.
     ("/api/v1/profiles/preview", Fixture::BodyIds),
@@ -217,6 +222,7 @@ const FIXTURES: &[(&str, Fixture)] = &[
     ("/api/v1/dashboard", Fixture::Collection),
     ("/api/v1/alerts", Fixture::Collection),
     ("/api/v1/alert-rules", Fixture::Collection),
+    ("/api/v1/host-installation", Fixture::Collection),
     ("/api/v1/notification-channels", Fixture::Collection),
     (
         "/api/v1/notification-channels/{id}",

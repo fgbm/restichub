@@ -2,16 +2,14 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError, fieldError, service } from '#lib/api/index.ts';
-	import { latest } from '#lib/latest.ts';
-	import type { Latest } from '#lib/latest.ts';
+	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
+	import { previewRuns, type RunPreview } from '#lib/schedule-preview.ts';
 	import type {
 		Agent,
 		ApiProblem,
 		BackendSettings,
 		CreateRepositoryRequest,
 		Job,
-		JobStatus,
 		Maintenance,
 		Repository,
 		RepositoryBackendKind,
@@ -22,7 +20,7 @@
 	import ScheduleFailureAlert from './ScheduleFailureAlert.svelte';
 	import { RecordPage, SummaryPanel } from './layout/index.ts';
 	import { Alert, Button, PasswordField, Select, StatusPill, TextField } from './ui/index.ts';
-	import type { KeyValueItem, SelectOption, StatusTone } from './ui/index.ts';
+	import type { KeyValueItem, SelectOption } from './ui/index.ts';
 	import { formatLocalTime, formatTimeInZone } from '#lib/format.ts';
 	import { t, tErrorCode } from '#lib/i18n/index.ts';
 	import type { MessageKey } from '#lib/i18n/index.ts';
@@ -31,6 +29,7 @@
 	import { rememberSections } from '#lib/section-state.svelte.ts';
 	import { getSession } from '#lib/stores/session.svelte.ts';
 	import { pushToast } from '#lib/stores/toasts.svelte.ts';
+	import { jobState, statusToneOf } from '#lib/vocabulary.ts';
 
 	let { repositoryId = null }: { repositoryId?: string | null } = $props();
 
@@ -86,8 +85,8 @@
 	let checkCron = $state(DEFAULT_CHECK_CRON);
 	let checkEnabled = $state(true);
 	let maintenanceTimeZone = $state(browserTimeZone());
-	let retentionRuns = $state<string[] | null>(null);
-	let checkRuns = $state<string[] | null>(null);
+	let retentionRuns = $state<RunPreview>([]);
+	let checkRuns = $state<RunPreview>([]);
 
 	const canWrite = $derived(getSession()?.role === 'admin');
 	// The location of an initialized repository cannot change in this version.
@@ -211,30 +210,9 @@
 				: 'repositories.maintenanceHostHint'
 	);
 
-	const jobStatusLabels: Record<JobStatus, MessageKey> = {
-		queued: 'repositories.job.queued',
-		sent: 'repositories.job.sent',
-		running: 'repositories.job.running',
-		succeeded: 'repositories.job.succeeded',
-		failed: 'repositories.job.failed',
-		expired: 'repositories.job.expired',
-		dead_letter: 'repositories.job.failed'
-	};
-
 	function messageOf(problem: unknown): string {
 		if (problem instanceof ApiError) return tErrorCode(problem.code) ?? problem.title;
 		return t('table.error');
-	}
-
-	function lastTone(entry: Job): StatusTone {
-		if (entry.status === 'succeeded') {
-			return entry.result_code === 'succeeded_with_warnings' ? 'warning' : 'success';
-		}
-		if (entry.status === 'failed' || entry.status === 'expired' || entry.status === 'dead_letter') {
-			return 'failed';
-		}
-		if (entry.status === 'running') return 'running';
-		return 'queued';
 	}
 
 	function utcTitle(value: string): string {
@@ -310,50 +288,27 @@
 		)
 	);
 
-	// A typed cron answers late, so each preview list follows the newest request of its schedule.
-	const retentionRequests = latest();
-	const checkRequests = latest();
-
-	// The page previews the next fire times of each schedule from the form, so the user sees them
-	// before the save (FR-SC-01). The list follows the edit of the cron or the time zone.
 	$effect(() => {
 		if (loading) return;
-		const zone = maintenanceTimeZone;
-		const retention = retentionCron;
-		const check = checkCron;
-		const handle = setTimeout(() => {
-			void loadRuns(retention, zone, retentionRequests, (runs) => (retentionRuns = runs));
-			void loadRuns(check, zone, checkRequests, (runs) => (checkRuns = runs));
-		}, 200);
-		return () => clearTimeout(handle);
+		return previewRuns(
+			retentionEnabled ? retentionCron : '',
+			maintenanceTimeZone,
+			PREVIEW_RUNS,
+			(runs) => (retentionRuns = runs)
+		);
 	});
 
-	async function loadRuns(
-		cron: string,
-		zone: string,
-		requests: Latest,
-		assign: (runs: string[] | null) => void
-	): Promise<void> {
-		const current = requests.start();
-		if (!cron.trim() || !zone.trim()) {
-			assign(null);
-			return;
-		}
-		try {
-			const response = await service.previewSchedule({
-				cron,
-				time_zone: zone,
-				count: PREVIEW_RUNS
-			});
-			if (current()) assign(response.runs);
-		} catch {
-			if (current()) assign(null);
-		}
-	}
-
-	// A section that holds a server error opens, so the message is not hidden.
 	$effect(() => {
-		const field = formProblem?.field ?? '';
+		if (loading) return;
+		return previewRuns(
+			checkEnabled ? checkCron : '',
+			maintenanceTimeZone,
+			PREVIEW_RUNS,
+			(runs) => (checkRuns = runs)
+		);
+	});
+
+	function sectionOf(field: string): SectionKey | undefined {
 		const target: [string, SectionKey][] = [
 			['name', 'basics'],
 			['backend.username', 'access'],
@@ -366,8 +321,18 @@
 			['check', 'check'],
 			['maintenance_agent_id', 'host']
 		];
-		const hit = target.find(([prefix]) => field.startsWith(prefix));
-		if (hit) open[hit[1]] = true;
+		return target.find(([prefix]) => field.startsWith(prefix))?.[1];
+	}
+
+	function sectionTitle(field: string): string | undefined {
+		const section = sectionOf(field);
+		return section && t(titles[section]);
+	}
+
+	// A section that holds a server error opens, so the message is not hidden.
+	$effect(() => {
+		const section = sectionOf(formProblem?.field ?? '');
+		if (section) open[section] = true;
 	});
 
 	function setAll(value: boolean): void {
@@ -407,7 +372,7 @@
 					if (s3SecretKey) request.s3_secret_key = s3SecretKey;
 				}
 				if (kind === 'rest' && restPassword) request.rest_password = restPassword;
-				await service.updateRepository(existing.id, request);
+				existing = await service.updateRepository(existing.id, request);
 				if (maintenance) {
 					await service.updateMaintenance(existing.id, {
 						time_zone: maintenanceTimeZone,
@@ -444,16 +409,18 @@
 			await goto(resolve('/(app)/repositories'));
 		} catch (problem) {
 			formProblem = problem instanceof ApiError ? problem.problem : null;
-			formError = formProblem ? null : messageOf(problem);
+			formError = formProblem ? saveError(formProblem, sectionTitle) : messageOf(problem);
 		} finally {
 			saving = false;
 		}
 	}
 </script>
 
-{#snippet runsList(runs: string[] | null)}
+{#snippet runsList(runs: RunPreview)}
 	<div class="runs-body">
-		{#if runs && runs.length > 0}
+		{#if runs === undefined}
+			<p class="muted">{t('common.loading')}</p>
+		{:else if runs.length > 0}
 			<ul class="runs">
 				{#each runs as run (run)}
 					<li title={utcTitle(run)}>{formatLocalTime(run)}</li>
@@ -467,8 +434,9 @@
 
 {#snippet lastRun(job: Job | null | undefined)}
 	{#if job}
+		{@const run = jobState(job)}
 		<span class="last">
-			<StatusPill tone={lastTone(job)}>{t(jobStatusLabels[job.status])}</StatusPill>
+			<StatusPill tone={statusToneOf(run)} title={run.full}>{run.label}</StatusPill>
 			<span class="muted" title={utcTitle(job.finished_at ?? job.created_at)}>
 				{formatLocalTime(job.finished_at ?? job.created_at)}
 			</span>
@@ -734,7 +702,7 @@
 			</div>
 			<div class="runs-block">
 				<span class="muted">{t('repositories.maintenance.nextRuns')}</span>
-				{@render runsList(retentionEnabled ? retentionRuns : null)}
+				{@render runsList(retentionRuns)}
 			</div>
 			{#if maintenance}
 				<div class="runs-block">
@@ -778,7 +746,7 @@
 			<p class="muted">{t('rp.check.zone', { zone: maintenanceTimeZone })}</p>
 			<div class="runs-block">
 				<span class="muted">{t('repositories.maintenance.nextRuns')}</span>
-				{@render runsList(checkEnabled ? checkRuns : null)}
+				{@render runsList(checkRuns)}
 			</div>
 			{#if maintenance}
 				<div class="runs-block">

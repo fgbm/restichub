@@ -14,11 +14,13 @@
 	} from '#lib/navigation.ts';
 	import { isSingleTenant } from '#lib/stores/instance.svelte.ts';
 	import { buildBreadcrumb, type Crumb } from '#lib/breadcrumb.ts';
+	import { fitTabs } from '#lib/tab-overflow.ts';
 	import {
 		forgetListQueries,
 		getPageMeta,
 		rememberListQuery
 	} from '#lib/stores/page-meta.svelte.ts';
+	import { getAbout } from '#lib/stores/about.svelte.ts';
 	import { clearSession, getSession } from '#lib/stores/session.svelte.ts';
 	import { getTheme, setTheme } from '#lib/stores/theme.svelte.ts';
 	import { Badge, DropdownMenu, Icon, ToastRegion } from './ui/index.ts';
@@ -45,6 +47,51 @@
 		platformMode ? tabsForMode('platform', session?.role ?? null, platformAdmin) : tenantTabs
 	);
 	const settingsTab = $derived(tenantTabs.find((item) => item.href === '/(app)/settings'));
+	const currentTab = $derived(tabs.findIndex((item) => isActive(item.href)));
+
+	let tabRow = $state<HTMLElement>();
+	let tabMeasure = $state<HTMLElement>();
+	let rowWidth = $state(0);
+	let measureWidth = $state(0);
+	let shownTabs = $state<boolean[]>([]);
+
+	$effect(() => {
+		if (!tabRow || !tabMeasure || typeof ResizeObserver === 'undefined') return;
+		const row = tabRow;
+		const measure = tabMeasure;
+		const observer = new ResizeObserver(() => {
+			rowWidth = row.clientWidth;
+			measureWidth = measure.offsetWidth;
+		});
+		observer.observe(row);
+		observer.observe(measure);
+		return () => observer.disconnect();
+	});
+
+	// A hidden tab has no width, so a hidden row of all tabs in the current weight gives the widths.
+	$effect(() => {
+		if (!tabRow || !tabMeasure || !rowWidth || !measureWidth) return;
+		const style = getComputedStyle(tabRow);
+		const cells = [...tabMeasure.children].map((cell) => (cell as HTMLElement).offsetWidth);
+		const moreWidth = cells.pop() ?? 0;
+		shownTabs = fitTabs({
+			widths: cells,
+			room: rowWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+			moreWidth,
+			gap: parseFloat(style.columnGap) || 0,
+			current: currentTab
+		});
+	});
+
+	const moreTabs = $derived<MenuItem[]>(
+		tabs
+			.filter((_, index) => shownTabs[index] === false)
+			.map((item) => ({
+				label: t(item.labelKey),
+				icon: item.icon,
+				onSelect: () => void goto(resolve(item.href))
+			}))
+	);
 
 	const locale = $derived(getLocale());
 	const theme = $derived(getTheme());
@@ -57,6 +104,8 @@
 	};
 
 	const displayName = $derived(session?.user?.display_name ?? t('topbar.account'));
+	// The version is the fact that support asks for, so the menu shows it without the page.
+	const about = $derived(getAbout());
 	const accountSub = $derived(
 		session?.tenant && session.role
 			? `${t(roleKeys[session.role])} · ${session.tenant.name}`
@@ -132,6 +181,12 @@
 			label: t('account.password.title'),
 			icon: 'lock',
 			onSelect: () => (passwordOpen = true)
+		},
+		{
+			label: t('account.about'),
+			icon: 'info',
+			trailing: about?.version,
+			onSelect: () => void goto(resolve('/(app)/about'))
 		},
 		{
 			label: t('topbar.theme.light'),
@@ -246,17 +301,32 @@
 		</DropdownMenu>
 	</header>
 
-	<nav class="tabs" aria-label={t('nav.primary')}>
-		{#each tabs as item (item.href)}
+	<nav class="tabs" aria-label={t('nav.primary')} bind:this={tabRow}>
+		{#each tabs as item, index (item.href)}
 			<a
 				class="tab"
 				href={resolve(item.href)}
 				aria-current={isActive(item.href) ? 'page' : undefined}
+				hidden={shownTabs[index] === false}
 			>
 				<Icon name={item.icon} />
 				{t(item.labelKey)}
 			</a>
 		{/each}
+		{#if moreTabs.length > 0}
+			<span class="tabs__more">
+				<DropdownMenu items={moreTabs} align="end">
+					{t('nav.more')}
+					<Icon name="chevron-down" size="xs" />
+				</DropdownMenu>
+			</span>
+		{/if}
+		<span class="tabs__measure" aria-hidden="true" bind:this={tabMeasure}>
+			{#each tabs as item (item.href)}
+				<span class="tab"><Icon name={item.icon} />{t(item.labelKey)}</span>
+			{/each}
+			<span class="tab">{t('nav.more')}<Icon name="chevron-down" size="xs" /></span>
+		</span>
 	</nav>
 
 	<main id="main" class="page">
@@ -302,6 +372,10 @@
 		gap: var(--rh-space-3);
 		height: var(--rh-layout-topbar-height);
 		padding: 0 var(--rh-space-4);
+		/* `100%` of the top bar ends at the window scrollbar, so `100vw - 100%` is the width that
+		   the scrollbar takes. The reserved width keeps the right group in place when a long page
+		   adds the scrollbar. */
+		padding-right: calc(var(--rh-space-4) + var(--rh-scrollbar-width) - (100vw - 100%));
 		background-color: var(--rh-color-canvas);
 		border-bottom: var(--rh-border-width) solid var(--rh-color-border);
 	}
@@ -420,6 +494,7 @@
 	}
 
 	.tabs {
+		position: relative;
 		display: flex;
 		align-items: stretch;
 		gap: var(--rh-space-1);
@@ -428,31 +503,37 @@
 		/* The bar border is an inset shadow, so the active tab border covers it instead of a
 		   negative margin that would add 1px of vertical overflow and a scrollbar (classic ones). */
 		box-shadow: inset 0 calc(-1 * var(--rh-border-width)) 0 var(--rh-color-border);
-		overflow-x: auto;
-		overflow-y: hidden;
-		scrollbar-width: none;
+		/* The tabs that do not fit go to the "More" menu, so the row never scrolls. */
+		overflow: hidden;
 	}
 
-	.tabs::-webkit-scrollbar {
-		display: none;
-	}
-
-	.tab {
+	.tab,
+	.tabs__more :global(.rh-menu__trigger) {
 		display: inline-flex;
 		flex: none;
 		align-items: center;
 		gap: var(--rh-space-2);
 		height: 44px;
 		padding: 0 var(--rh-space-3);
+		border: 0;
 		border-bottom: 2px solid transparent;
+		border-radius: 0;
+		background: transparent;
 		color: var(--rh-color-text-muted);
 		font-size: var(--rh-font-size-base);
 		white-space: nowrap;
 	}
 
-	.tab:hover {
+	.tab[hidden] {
+		display: none;
+	}
+
+	.tab:hover,
+	.tabs__more :global(.rh-menu__trigger:hover),
+	.tabs__more :global(.rh-menu__trigger[data-state='open']) {
 		color: var(--rh-color-text);
 		border-bottom-color: var(--rh-color-border-strong);
+		background: transparent;
 		text-decoration: none;
 	}
 
@@ -462,12 +543,43 @@
 		border-bottom-color: var(--rh-color-accent);
 	}
 
+	/* The row hides the vertical overflow, so the ring is drawn inside the tab. */
+	.tab:focus-visible,
+	.tabs__more :global(.rh-menu__trigger:focus-visible) {
+		outline-offset: -2px;
+	}
+
+	.tabs__more {
+		display: flex;
+		flex: none;
+	}
+
+	/* Each cell has the weight of the current tab, so a tab keeps its place when it becomes current. */
+	.tabs__measure {
+		position: absolute;
+		top: 0;
+		left: 0;
+		display: flex;
+		visibility: hidden;
+		pointer-events: none;
+	}
+
+	.tabs__measure .tab {
+		font-weight: var(--rh-font-weight-semibold);
+	}
+
 	.page {
 		flex: 1;
-		width: 100%;
+		--page-inset: max(0px, calc((100vw - var(--rh-layout-content-max-width)) / 2));
 		min-width: 0;
+		width: min(
+			var(--rh-layout-content-max-width),
+			calc(100vw - var(--rh-scrollbar-width) - var(--page-inset))
+		);
 		max-width: var(--rh-layout-content-max-width);
-		margin: 0 auto;
+		/* The column is centred on the window, and its right edge stays before the reserved strip
+		   of the window scrollbar. Thus both edges keep their place when the scrollbar appears. */
+		margin-left: var(--page-inset);
 		padding: var(--rh-space-6) var(--rh-space-4) var(--rh-page-padding-bottom);
 		--rh-page-padding-bottom: var(--rh-space-12);
 	}

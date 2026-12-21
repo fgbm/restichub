@@ -8,7 +8,7 @@
 //! API tokens of ADR-0023. The value appears once, at the create. The token is never logged.
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use restichub_db::audit::{AuditAction, diff};
 use restichub_db::enrollment_tokens as repo;
@@ -19,9 +19,11 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
+use crate::list_query::ApiQuery;
 use crate::server::AppState;
 use crate::token;
 use crate::validation::{self, Reason};
@@ -143,7 +145,7 @@ pub async fn create_enrollment_token(
     ApiJson(body): ApiJson<CreateEnrollmentTokenRequest>,
 ) -> Result<(StatusCode, Json<CreateEnrollmentTokenResponse>), ApiError> {
     context.authorize(Operation::EnrollmentTokensWrite)?;
-    let labels = labels(&body.labels)?;
+    let labels = validation::validate_labels("labels", body.labels.as_deref().unwrap_or_default())?;
     let ttl = validate_ttl(body.ttl_seconds)?;
     let response = issue_token(&state, &context, labels, ttl, None).await?;
     Ok((StatusCode::CREATED, Json(response)))
@@ -225,7 +227,7 @@ pub(crate) async fn issue_token(
 pub async fn list_enrollment_tokens(
     State(state): State<AppState>,
     context: RequestContext,
-    Query(query): Query<EnrollmentTokenListQuery>,
+    ApiQuery(query): ApiQuery<EnrollmentTokenListQuery>,
 ) -> Result<Json<EnrollmentTokenListResponse>, ApiError> {
     context.authorize(Operation::EnrollmentTokensRead)?;
     let page = repo::EnrollmentTokenPage {
@@ -282,7 +284,7 @@ pub async fn list_enrollment_tokens(
 pub async fn get_enrollment_token(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<EnrollmentTokenView>, ApiError> {
     context.authorize(Operation::EnrollmentTokensRead)?;
     let token_id = parse_token_id(&id)?;
@@ -314,7 +316,7 @@ pub async fn get_enrollment_token(
 pub async fn revoke_enrollment_token(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::EnrollmentTokensWrite)?;
     let token_id = parse_token_id(&id)?;
@@ -349,17 +351,6 @@ pub async fn revoke_enrollment_token(
     restichub_db::audit::insert(&mut tx, &event).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-fn labels(input: &Option<Vec<String>>) -> Result<Vec<String>, ApiError> {
-    let mut labels = Vec::new();
-    for value in input.as_deref().unwrap_or_default() {
-        let label = validation::validate_label("labels", value)?;
-        if !labels.contains(&label) {
-            labels.push(label);
-        }
-    }
-    Ok(labels)
 }
 
 pub(crate) fn validate_ttl(input: Option<i64>) -> Result<i64, ApiError> {

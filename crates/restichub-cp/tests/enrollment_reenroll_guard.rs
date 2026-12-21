@@ -131,6 +131,81 @@ async fn ac_id_09_the_replacement_is_refused_while_the_old_record_is_online() {
 }
 
 #[tokio::test]
+async fn ac_id_11_a_live_old_record_is_no_duplicate() {
+    let Some(db) = common::test_db().await else {
+        return;
+    };
+    let env = env(&db, "live-clone").await;
+    let old = enroll_new(&db, &env, "CLONE-1", Some(MACHINE)).await;
+    touch(&db, &env, old, OffsetDateTime::now_utc()).await;
+    let new = enroll_new(&db, &env, "CLONE-2", Some(MACHINE)).await;
+
+    let items = agents(&env).await;
+    assert!(find(&items, old)["possible_duplicate_of"].is_null());
+    assert!(find(&items, new)["possible_duplicate_of"].is_null());
+    db.cleanup().await;
+}
+
+#[tokio::test]
+async fn ac_id_11_a_contact_after_the_newer_enrollment_proves_two_computers() {
+    let Some(db) = common::test_db().await else {
+        return;
+    };
+    let env = env(&db, "silent-clone").await;
+    let old = enroll_new(&db, &env, "CLONE-1", Some(MACHINE)).await;
+    let new = enroll_new(&db, &env, "CLONE-2", Some(MACHINE)).await;
+    let age = "UPDATE agents SET created_at = created_at - interval '1 day' WHERE id = $1";
+    exec(&db, &env, age, new.as_uuid()).await;
+    exec(&db, &env, age, old.as_uuid()).await;
+
+    // The clone is off now, and it was alive one hour ago: long after the newer record enrolled.
+    let now = OffsetDateTime::now_utc();
+    touch(&db, &env, old, now - Duration::hours(1)).await;
+    let items = agents(&env).await;
+    assert!(find(&items, old)["possible_duplicate_of"].is_null());
+    assert!(find(&items, new)["possible_duplicate_of"].is_null());
+    let (status, body) = replace(&env, new, old).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(find(&agents(&env).await, old)["status"], "active");
+
+    // The last contact at the time of the newer enrollment is the one of a computer that
+    // registered again.
+    touch(&db, &env, old, now - Duration::days(1)).await;
+    let items = agents(&env).await;
+    assert_eq!(
+        find(&items, new)["possible_duplicate_of"]["id"],
+        old.to_string()
+    );
+    assert_eq!(
+        find(&items, old)["possible_duplicate_of"]["id"],
+        new.to_string()
+    );
+    let (status, body) = replace(&env, new, old).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    db.cleanup().await;
+}
+
+#[tokio::test]
+async fn ac_id_11_a_live_clone_does_not_hide_a_real_duplicate() {
+    let Some(db) = common::test_db().await else {
+        return;
+    };
+    let env = env(&db, "clone-and-duplicate").await;
+    let clone = enroll_new(&db, &env, "CLONE", Some(MACHINE)).await;
+    let old = enroll_new(&db, &env, "SERVER", Some(MACHINE)).await;
+    let new = enroll_new(&db, &env, "SERVER", Some(MACHINE)).await;
+    touch(&db, &env, clone, OffsetDateTime::now_utc()).await;
+
+    let items = agents(&env).await;
+    assert!(find(&items, clone)["possible_duplicate_of"].is_null());
+    assert_eq!(
+        find(&items, new)["possible_duplicate_of"]["id"],
+        old.to_string()
+    );
+    db.cleanup().await;
+}
+
+#[tokio::test]
 async fn ac_id_10_the_replacement_moves_queued_jobs_and_audits_the_revoke() {
     let Some(db) = common::test_db().await else {
         return;

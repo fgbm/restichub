@@ -40,6 +40,7 @@ scrape_configs:
 | `restichub_repo_lock_held` | gauge | `tenant`, `repository` | 1, если ожидающее или выполняющееся задание репозитория сообщило о блокировке, иначе 0. |
 | `restichub_plan_schedule_failed` | gauge | `tenant`, `plan` | 1, если последний проход планировщика по плану завершился ошибкой. У плана без ошибки значения нет. |
 | `restichub_maintenance_schedule_failed` | gauge | `tenant`, `repository`, `task` | 1, если последний проход планировщика по расписанию обслуживания завершился ошибкой. У расписания без ошибки значения нет. |
+| `restichub_background_pass_age_seconds` | gauge | `tenant`, `task` | Время в секундах с конца последнего успешного прохода фоновой задачи. До первого прохода отсчёт идёт с запуска задачи. Только в режиме single. |
 | `restichub_agent_connections_refused_total` | counter | `tenant`, `reason` | Соединения агентов, которые порт агентов закрыл на пределе. Причина: `cap` — предел соединений `RESTICHUB_AGENT_MAX_CONNECTIONS`; `anonymous_share` или `anonymous_per_ip` — пределы для соединений без клиентского сертификата; `handshakes` или `handshakes_per_ip` — пределы для незавершённых рукопожатий TLS. Только в режиме одной организации. |
 | `restichub_agent_accept_errors_total` | counter | `tenant` | Ошибки порта агентов при приёме соединения, например когда у процесса нет свободного файлового дескриптора. Только в режиме одной организации. |
 

@@ -275,6 +275,8 @@ describe('the Plans screen', () => {
 		expect(screen.getByText('backup 7 h ago')).toBeInTheDocument();
 		expect(screen.getByText('backup 22 h ago')).toBeInTheDocument();
 		expect(screen.getAllByText('no backup yet')).toHaveLength(2);
+		const stale = screen.getByText('stale').closest('li') as HTMLElement;
+		expect(stale.querySelector('.item__meta .item__field')).toHaveTextContent('no backup yet');
 		expect(screen.getByText('At risk', { selector: '.status' })).toHaveClass('status--warning');
 		expect(screen.getByText('Backup overdue', { selector: '.status' })).toHaveClass(
 			'status--failed'

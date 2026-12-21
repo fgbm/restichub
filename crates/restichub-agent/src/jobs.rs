@@ -38,6 +38,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use prost::Message as _;
 use prost_types::Timestamp;
 use restichub_compiler::ValidatedJob;
 use restichub_proto::agent::v1::{
@@ -181,7 +182,12 @@ impl Jobs {
         cache: PathBuf,
         dir: &Path,
     ) -> Result<Self> {
-        let mut journal = FileJournal::load(dir.join(JOURNAL_FILE))?;
+        let mut journal = FileJournal::load(dir.join(JOURNAL_FILE)).inspect_err(|error| {
+            // The Windows service reports exit code 78 without logging the refusal again.
+            if error.is::<crate::journal::DamagedJournal>() {
+                tracing::error!("{error}");
+            }
+        })?;
         journal.prune(now_timestamp());
         // No job of this process runs yet, so an entry without a result belongs to the process
         // that ended before this start (FR-IN-08).
@@ -403,6 +409,10 @@ impl Jobs {
                 return;
             }
             None => {}
+        }
+        if crate::update::pending() {
+            self.send(rejected(job_id, RejectReason::Busy)).await;
+            return;
         }
         if validated
             .job()
@@ -1019,20 +1029,23 @@ impl Jobs {
             steps_failed: failed,
             outcome: outcome as i32,
             error: job_error(outcome, &progress),
-            steps: step_results.iter().map(compact).collect(),
+            steps: step_results,
             log_tail: log.tail(),
         };
         self.finish(result).await;
     }
 
     /// Stores the final result, frees the slot of the job and sends the result (ADR-0020).
-    async fn finish(&self, result: JobResult) {
+    async fn finish(&self, mut result: JobResult) {
+        let live_steps = std::mem::take(&mut result.steps);
+        let mut stored = result.clone();
+        stored.steps = live_steps.iter().map(compact).collect();
         let job_id = result.job_id.clone();
         // The result is durable before the job leaves `running`, so a redelivery in between gets the
         // acknowledgement and a later one gets the stored result, never a second run (ADR-0020).
         let snapshot = {
             let mut journal = lock(&self.journal);
-            journal.record_completed(&job_id, result.clone());
+            journal.record_completed(&job_id, stored);
             let now = now_timestamp();
             journal.keep_until(
                 &job_id,
@@ -1058,15 +1071,13 @@ impl Jobs {
         // The result follows the last lines of the log. The wait is bounded and holds no lock of
         // the stream task, so a cancel and the pings do not wait for it.
         self.wait_log_sent(&job_id).await;
-        // The step results and the log went out while the job ran. The stored copy goes out at
-        // every connection until the entry expires (ADR-0020, FR-AG-12).
-        let _ = self
-            .send(job_result_message(JobResult {
-                steps: Vec::new(),
-                log_tail: Vec::new(),
-                ..result
-            }))
-            .await;
+        // The log lines went out while the job ran, and the spool keeps their order, so the tail
+        // would only repeat them out of order (FR-LG-07). The step rows travel again with this
+        // message, so a live result that the stream lost still leaves its row when the job ends:
+        // a running job has no stored result to repeat (FR-PR-07, FR-MN-02).
+        result.log_tail.clear();
+        result.steps = live_steps;
+        let _ = self.send(live_result_message(result)).await;
     }
 
     /// True when the step is a restore whose target the agent must refuse (FR-RS-03, ADR-0035).
@@ -1124,24 +1135,47 @@ impl Jobs {
     }
 }
 
-/// The step result for the journal: the large outputs stay out (AC-PR-07).
-///
-/// The journal keeps the small summaries of a backup, a check, a restore and the stats. The list of
-/// snapshots, a page of files and the forget result can be large, and the control plane asks for
-/// them again when it needs them.
-fn compact(result: &StepResult) -> StepResult {
-    let mut result = result.clone();
-    if matches!(
-        result.output,
-        Some(
-            step_result::Output::SnapshotList(_)
-                | step_result::Output::LsPage(_)
-                | step_result::Output::ForgetResult(_)
-        )
-    ) {
-        result.output = None;
+fn large_output(step: &StepResult) -> bool {
+    match &step.output {
+        Some(step_result::Output::SnapshotList(_) | step_result::Output::LsPage(_)) => true,
+        Some(step_result::Output::ForgetResult(forget)) => !forget.groups.is_empty(),
+        _ => false,
     }
-    result
+}
+
+fn compact(step: &StepResult) -> StepResult {
+    if !large_output(step) {
+        return step.clone();
+    }
+    StepResult {
+        job_id: step.job_id.clone(),
+        step_id: step.step_id.clone(),
+        status: step.status,
+        exit_code: step.exit_code,
+        started_at: step.started_at,
+        finished_at: step.finished_at,
+        error: step.error.clone(),
+        possible_stale_lock: step.possible_stale_lock,
+        output: None,
+    }
+}
+
+fn live_result_message(mut result: JobResult) -> AgentMessage {
+    // Each listing fits on its own. Several retention steps together can exceed the
+    // stream limit. Keep their status and lock flags even when their lists do not fit.
+    let mut size = result.encoded_len();
+    let budget = restichub_proto::MAX_MESSAGE_BYTES - 6;
+    for step in result.steps.iter_mut().rev() {
+        if size <= budget {
+            break;
+        }
+        if large_output(step) {
+            let before = step.encoded_len();
+            step.output = None;
+            size -= before - step.encoded_len();
+        }
+    }
+    job_result_message(result)
 }
 
 /// Verifies the signature and the job rules, then validates the steps (FR-PR-03, FR-PR-01).

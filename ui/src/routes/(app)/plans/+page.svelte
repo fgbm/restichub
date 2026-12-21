@@ -161,16 +161,15 @@
 
 	function meta(plan: Plan): ListMeta[] {
 		return [
+			plan.last_success_at ? null : t('plans.meta.noBackup'),
 			plan.agent_hostname,
 			plan.profile_name,
 			repositoryName(plan),
 			{ text: lowerFirst(describeCron(plan.cron, t)), title: `${plan.cron} · ${plan.time_zone}` },
-			plan.last_success_at
-				? {
-						text: t('plans.meta.lastBackup', { time: ago(plan.last_success_at) }),
-						time: plan.last_success_at
-					}
-				: t('plans.meta.noBackup')
+			plan.last_success_at && {
+				text: t('plans.meta.lastBackup', { time: ago(plan.last_success_at) }),
+				time: plan.last_success_at
+			}
 		];
 	}
 

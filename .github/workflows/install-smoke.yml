@@ -533,8 +533,10 @@ jobs:
           foreach ($path in $tree, $program, $data, $config, $cache, $previous, $blob) {
             if (-not (& $userAce $path)) { throw "the test did not open the access of $path" }
           }
-          $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
           Restart-Service restichub-agent
+          # The time comes after the restart, so the old process cannot answer. The next step
+          # breaks the stream of the new one.
+          $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
           bash scripts/install-smoke.sh connected $since 60
           if ($LASTEXITCODE -ne 0) { throw 'not connected' }
           if ((Get-Service restichub-agent).Status -ne 'Running') { throw 'not running' }
@@ -1070,15 +1072,15 @@ jobs:
         run: echo "SMOKE_DIR=$(cygpath -m "$RUNNER_TEMP")/smoke" >> "$GITHUB_ENV"
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       # The old agent comes from its source tag: the published Windows package of that release does
-      # not start. The build shares the target directory, so it reuses the dependencies.
+      # not start. Separate targets keep crates of the same version from different tags apart.
       - name: Build the old agent
         run: |
           set -euo pipefail
           git fetch --no-tags --depth 1 origin "refs/tags/$OLD_AGENT_TAG:refs/tags/$OLD_AGENT_TAG"
           git worktree add "$RUNNER_TEMP/old-src" "$OLD_AGENT_TAG"
-          cargo build -p restichub-agent --manifest-path "$RUNNER_TEMP/old-src/Cargo.toml" --target-dir target
+          cargo build -p restichub-agent --manifest-path "$RUNNER_TEMP/old-src/Cargo.toml" --target-dir "$RUNNER_TEMP/old-target"
           mkdir -p "$RUNNER_TEMP/old-package"
-          cp target/debug/restichub-agent.exe "$RUNNER_TEMP/old-package/restichub-agent.exe"
+          cp "$RUNNER_TEMP/old-target/debug/restichub-agent.exe" "$RUNNER_TEMP/old-package/restichub-agent.exe"
           "$RUNNER_TEMP/old-package/restichub-agent.exe" --version
       - name: Build the control plane and the new agent
         run: cargo build -p restichub-cp -p restichub-agent

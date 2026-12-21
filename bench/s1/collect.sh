@@ -27,7 +27,7 @@ to_mib() {
 started=$SECONDS
 while [ ! -e "$out/stop" ]; do
 	now="$(date -u +%FT%TZ)"
-	online="$(api GET '/api/v1/agents?limit=200' | jq '[.items[] | select(.status == "online" or .status == "connected" or .status == "active")] | length' || echo -1)"
+	online="$(api GET '/api/v1/agents?limit=200' | jq '[.items[] | select(.online)] | length' || echo -1)"
 	counts="$(all_jobs | jq -s -r '
 		def n($s): [.[] | select(.status == $s)] | length;
 		[n("queued"), n("sent"), n("running"), n("succeeded"), n("failed"), n("expired"), n("dead_letter"),

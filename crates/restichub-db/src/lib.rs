@@ -14,6 +14,7 @@ use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 
 pub mod agent_search;
+pub mod agent_update;
 pub mod agents;
 pub mod alerts;
 pub mod api_tokens;
@@ -26,6 +27,7 @@ pub mod dashboard;
 pub mod delivery;
 pub mod enrollment_tokens;
 pub mod enums;
+pub mod host_installation;
 pub mod ids;
 pub mod job_logs;
 pub mod job_search;
@@ -232,8 +234,8 @@ impl Database {
     }
 
     /// The method is not public. A caller uses [`Database::begin_tenant`] or
-    /// [`Database::begin_platform`]. Only the migrations, the readiness check and the role check
-    /// use the pool directly.
+    /// [`Database::begin_platform`]. Only the migrations, the readiness check, the role check
+    /// and the server version use the pool directly.
     pub(crate) fn pool(&self) -> &PgPool {
         &self.pool
     }
@@ -420,34 +422,42 @@ impl Database {
             .map(|migration| migration.version)
             .max()
             .unwrap_or(0);
+        let applied = self.schema_level().await?.unwrap_or(0);
+        if applied < expected {
+            Err(DbError::MigrationsBehind { applied, expected })
+        } else if applied > expected {
+            Err(DbError::MigrationsAhead { applied, expected })
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The server version of PostgreSQL, without the suffix of the package builder.
+    ///
+    /// `SHOW server_version` reports the version of the server, where `version()` adds the compiler
+    /// and the build options. The About screen shows the value (ADR-0055).
+    pub async fn server_version(&self) -> Result<String, DbError> {
+        let row: (String,) = sqlx::query_as("SHOW server_version")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(DbError::Query)?;
+        let version = row.0.split_whitespace().next().unwrap_or_default();
+        Ok(version.to_owned())
+    }
+
+    /// The version of the last successful migration. `None` while the table or the row is absent.
+    ///
+    /// The runtime role reads `_sqlx_migrations` (migration 0007). Only the About screen of the
+    /// Platform Admin shows the value (ADR-0054).
+    pub async fn schema_level(&self) -> Result<Option<i64>, DbError> {
         let applied: Result<Option<(i64,)>, sqlx::Error> =
             sqlx::query_as::<_, (i64,)>("SELECT max(version) FROM _sqlx_migrations WHERE success")
                 .fetch_optional(&self.pool)
                 .await;
         match applied {
-            Ok(Some((version,))) => {
-                if version < expected {
-                    Err(DbError::MigrationsBehind {
-                        applied: version,
-                        expected,
-                    })
-                } else if version > expected {
-                    Err(DbError::MigrationsAhead {
-                        applied: version,
-                        expected,
-                    })
-                } else {
-                    Ok(())
-                }
-            }
-            Ok(None) => Err(DbError::MigrationsBehind {
-                applied: 0,
-                expected,
-            }),
-            Err(error) if is_undefined_table(&error) => Err(DbError::MigrationsBehind {
-                applied: 0,
-                expected,
-            }),
+            Ok(Some((version,))) => Ok(Some(version)),
+            Ok(None) => Ok(None),
+            Err(error) if is_undefined_table(&error) => Ok(None),
             Err(error) => Err(DbError::Query(error)),
         }
     }

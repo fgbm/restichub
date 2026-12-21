@@ -10,10 +10,12 @@ import {
 	emptyDraft,
 	enabledCount,
 	keptCount,
+	lockedSystems,
 	parseWithin,
 	previewRetention,
 	settingsOf,
-	summarize
+	summarize,
+	withSystem
 } from './profile-form';
 
 function stored(overrides: Partial<Profile> = {}): Profile {
@@ -342,5 +344,40 @@ describe('settingsOf', () => {
 		);
 		expect(draft.stallMinutes).toBe('30');
 		expect(draft.maxDurationHours).toBe('0');
+	});
+});
+
+describe('the system of the draft', () => {
+	it('ac_pf_15_a_stored_profile_opens_with_the_system_of_its_paths', () => {
+		expect(draftFromProfile(stored()).system).toBe('several');
+		const windows = { all: [], windows: ['C:\\Data'], linux: [], macos: [] };
+		expect(draftFromProfile(stored({ paths: windows })).system).toBe('windows');
+		expect(emptyDraft().system).toBe('');
+	});
+
+	it('ac_pf_15_the_paths_move_to_the_new_system', () => {
+		const draft = withSystem(
+			{ ...emptyDraft(), system: 'windows', pathsWindows: 'C:\\Data' },
+			'linux'
+		);
+		expect(draft).toMatchObject({ system: 'linux', pathsWindows: '', pathsLinux: 'C:\\Data' });
+		const several = withSystem(draft, 'several');
+		expect(several).toMatchObject({ system: 'several', pathsAll: '', pathsLinux: 'C:\\Data' });
+	});
+
+	it('ac_pf_15_one_system_takes_the_paths_for_all_systems', () => {
+		const draft = {
+			...emptyDraft(),
+			system: 'several' as const,
+			pathsAll: '/data',
+			pathsLinux: '/srv'
+		};
+		expect(lockedSystems(draft)).toEqual(['windows', 'macos']);
+		expect(withSystem(draft, 'linux')).toMatchObject({
+			system: 'linux',
+			pathsAll: '',
+			pathsLinux: '/data\n/srv'
+		});
+		expect(lockedSystems({ ...draft, system: 'linux' })).toEqual([]);
 	});
 });

@@ -7,10 +7,7 @@
 -- policy decides after the recovery (FR-SC-07). A row whose schedule cannot be computed has no fire
 -- time and no `retry_after`: it stays failed until the user edits the schedule.
 -- `failure_attempts` counts the failed passes and sets the length of the pause.
---
--- The column of migration 0059 held an English sentence. A closed set of reasons replaces it.
 
-ALTER TABLE plans DROP COLUMN schedule_error;
 ALTER TABLE plans
     ADD COLUMN schedule_failure text,
     ADD COLUMN failed_since timestamptz,
@@ -24,7 +21,6 @@ ALTER TABLE plans
         AND (schedule_failure IS NOT NULL OR (retry_after IS NULL AND failure_attempts = 0))
     );
 
-ALTER TABLE maintenance_schedules DROP COLUMN schedule_error;
 ALTER TABLE maintenance_schedules
     ADD COLUMN schedule_failure text,
     ADD COLUMN failed_since timestamptz,

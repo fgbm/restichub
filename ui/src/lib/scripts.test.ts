@@ -153,8 +153,12 @@ describe('hosts', () => {
 	});
 
 	it('gives the command for the operating system', () => {
-		expect(enableCommand('linux')).toBe('sudo restichub-agent trust-server-scripts --enable');
-		expect(enableCommand('Windows')).toBe('restichub-agent.exe trust-server-scripts --enable');
+		expect(enableCommand('linux')).toBe(
+			'sudo /opt/restichub-agent/bin/restichub-agent trust-server-scripts --enable'
+		);
+		expect(enableCommand('Windows')).toBe(
+			'& "$env:ProgramFiles\\ResticHub\\Agent\\restichub-agent.exe" trust-server-scripts --enable'
+		);
 		expect(interpretersFor('windows')).toEqual(['powershell', 'cmd']);
 		expect(interpretersFor('linux')).toEqual(['bash', 'sh']);
 	});

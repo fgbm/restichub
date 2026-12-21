@@ -1,0 +1,31 @@
+format: restichub/profile/v1
+profile:
+  name: 'PostgreSQL app dump'
+  paths:
+    linux: ['/var/backups/restichub/app.dump']
+  parameters:
+    - name: app_pg_password
+      kind: secret
+      required: true
+      description: 'Password for the local PostgreSQL backup role'
+  scripts:
+    - name: 'Dump the app database'
+      interpreter: bash
+      phase: before
+      timeout_seconds: 3600
+      failure_policy: abort_backup
+      env:
+        - name: PGPASSWORD
+          kind: parameter
+          value: app_pg_password
+      body: |
+        set -euo pipefail
+        umask 077
+        dir=/var/backups/restichub
+        tmp=$(mktemp "$dir/.app.dump.XXXXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        pg_dump --no-password --host=/var/run/postgresql --username=backup \
+          --dbname=app --format=custom --file="$tmp"
+        test -s "$tmp"
+        mv -fT -- "$tmp" "$dir/app.dump"
+        trap - EXIT

@@ -56,7 +56,7 @@
 				<option value="" disabled>{emptyLabel}</option>
 			{/if}
 			{#each options as option (option.value)}
-				<option value={option.value}>{option.label}</option>
+				<option value={option.value} disabled={option.disabled}>{option.label}</option>
 			{/each}
 		</select>
 		<span class="rh-select-wrap__icon"><Icon name="chevron-down" /></span>

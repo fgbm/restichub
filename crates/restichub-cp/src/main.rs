@@ -180,6 +180,14 @@ async fn serve(cli: Cli) -> anyhow::Result<()> {
     );
     let alert_sender = restichub_cp::alerts::sender::Sender::new(config.alerts.clone())
         .context("cannot prepare the alert sender")?;
+    let host_files = match &config.download_dir {
+        Some(dir) => {
+            let limits = restichub_cp::host_files::DownloadLimits::default();
+            restichub_cp::host_files::HostFiles::load(dir, limits)
+                .with_context(|| format!("cannot read the download directory {}", dir.display()))?
+        }
+        None => restichub_cp::host_files::HostFiles::default(),
+    };
     let state = AppState::with_auth(database, auth)
         .with_supervisor(supervisor.clone())
         .with_trusted_proxies(config.trusted_proxies.clone())
@@ -193,6 +201,7 @@ async fn serve(cli: Cli) -> anyhow::Result<()> {
             ..Default::default()
         })
         .with_audit_refusal_limit(config.audit_refusal_limit)
+        .with_host_files(host_files)
         .with_agent_cert_lifetime(config.agent_cert_lifetime)
         .with_pki(
             ca_store.clone(),
@@ -292,14 +301,16 @@ async fn serve(cli: Cli) -> anyhow::Result<()> {
 
     let mut web_shutdown = shutdown_rx;
     let events = state.events_shared();
+    let host_files = Arc::clone(state.host_files());
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         let _ = web_shutdown.changed().await;
-        // An open event stream would hold the graceful shutdown.
+        // An open event stream or a download would hold the graceful shutdown.
         events.close();
+        host_files.close();
     })
     .await
     .context("the server stopped with an error")

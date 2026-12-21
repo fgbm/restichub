@@ -61,10 +61,13 @@ Use this procedure when the agent lost its identity, or when you must move the a
 
 1. Open the Hosts screen as an Admin.
 2. Open the menu "…" of the host row and select "Re-register". The host page has the same button in the section "Dangerous actions".
-3. Select "Create token". The screen shows the token one time.
-4. Run the shown command as `root` or Administrator on the computer of the host. The installer adds no link on `PATH`, so use the full path of the agent. You can run it from any folder.
-   - Linux: `sudo /opt/restichub-agent/bin/restichub-agent register --force --url <url> --token <token>`
-   - Windows, in an elevated PowerShell: `& "$env:ProgramFiles\ResticHub\Agent\restichub-agent.exe" register --force --url <url> --token <token>`
+3. Select "Create token". The screen shows the install command with the token one time.
+4. Run the command on the computer of the host. On Linux, use a terminal. On Windows, start PowerShell with "Run as administrator".
+
+The command downloads the agent of the control plane, and runs `register --force`. To use the installed agent instead, run `register --force` with its full path:
+
+- Linux: `sudo /opt/restichub-agent/bin/restichub-agent register --force --url <url> --token <token>`
+- Windows, in an elevated PowerShell: `& "$env:ProgramFiles\ResticHub\Agent\restichub-agent.exe" register --force --url <url> --token <token>`
 
 The token is bound to the host. The command prints that it replaced the host record. The control plane then refuses the old certificate at once, and it closes the open stream of the old agent. The audit log gets the action `agent_reenroll`.
 
@@ -74,9 +77,11 @@ The host shows "Waiting for connection" until the new agent connects. It raises 
 
 ## Possible duplicates
 
-The agent sends a digest of a stable identifier of the computer when it enrolls: the `MachineGuid` on Windows and the file `/etc/machine-id` on Linux. The raw identifier stays on the computer. The control plane keeps only a keyed hash of the digest. The key comes from the KEK and the tenant. A tenant cannot learn that a computer is enrolled in another tenant. A database dump does not confirm that a computer is enrolled. Virtual machines that were cloned from one image can share an identifier. The warning is a hint, and you decide.
+The agent sends a digest of a stable identifier of the computer when it enrolls: the `MachineGuid` on Windows and the file `/etc/machine-id` on Linux. The raw identifier stays on the computer. The control plane keeps only a keyed hash of the digest. The key comes from the KEK and the tenant. A tenant cannot learn that a computer is enrolled in another tenant. A database dump does not confirm that a computer is enrolled.
 
-An enrollment token that is not bound to a host can enroll a computer with a known identifier. Then both records show the status "Possible duplicate" in the list of hosts. The page of the newer record shows the banner "This record may duplicate the older record "<hostname>". The old record was last seen <time>."
+Virtual machines that were cloned from one image can share an identifier. The control plane compares the time of the last contact to find them. The agent of a computer uses one record only. If the older record contacted the control plane more than 5 minutes after the newer record enrolled, the records are two computers. Two computers show no warning.
+
+An enrollment token that is not bound to a host can enroll a computer with a known identifier. When the older record is silent for 5 minutes, both records show the status "Possible duplicate" in the list of hosts. The warning is a hint, and you decide. The page of the newer record shows the banner "This record may duplicate the older record "<hostname>". The old record was last seen <time>."
 
 To merge the records:
 
@@ -91,6 +96,7 @@ The control plane replaces a record only when all these rules are true:
 - Both records are active.
 - Both records report the same computer identifier.
 - The record that you open is newer than the old record.
+- The old record had no contact after the newer record enrolled. The limit of 5 minutes applies here too.
 - The old record had no sign of life in the last 5 minutes. Otherwise the control plane refuses the replacement with HTTP 409 `agent_recently_online`. Set [`RESTICHUB_REPLACE_ONLINE_WINDOW_SECS`](/restichub/reference/environment-variables/) to change the window.
 
 For a pair that is not a possible duplicate, the control plane answers with HTTP 404.

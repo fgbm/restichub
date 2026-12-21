@@ -81,6 +81,10 @@ A value differs from one host to another: a mount point in a path, a database na
 - A host parameter value lives in the control plane database. A host with a secret value holds a reference only.
 - Code follow-up, not part of this change: the migration, the API, the user interface, the job builder and the tests.
 
+## Amendment, 2026-12-14
+
+An Admin can change the labels of a host (FR-ID-12). The table of alternatives says that a person cannot change a label. That part is not true now. The other reasons stay: a label holds no secret, and it selects hosts. Thus the decision does not change.
+
 ## Alternatives
 
 | Alternative | Why we did not select it |

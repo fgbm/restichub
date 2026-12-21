@@ -98,7 +98,8 @@ async function capture(page: Page, scheme: string, labels: Labels, suffix: strin
 	// A new profile with every section collapsed except the first two.
 	await page.getByRole('button', { name: labels.addProfile, exact: true }).click();
 	await page.locator('#profile-name').fill('mac-files');
-	await page.locator('#profile-paths-all').fill('/Users');
+	await page.locator('#profile-system').selectOption('macos');
+	await page.locator('#profile-paths-macos').fill('/Users');
 	await page.waitForTimeout(150);
 	await shot(page, `new-collapsed${suffix}`, scheme);
 

@@ -26,13 +26,20 @@
 		TARGET_PARAM,
 		filtersFromQuery,
 		filtersToQuery,
+		snapshotTagChips,
 		targetExtra
 	} from '#lib/restore.ts';
 	import type { RestoreFilters } from '#lib/restore.ts';
 	import { BrowseTimeout, settle } from '#lib/restore-poll.ts';
 	import { applyFilters, facetCounts, tagLabel } from '#lib/snapshot-filter.ts';
-	import { loadRepository, pickRepository, saveRepository } from '#lib/restore-repository.ts';
+	import {
+		addressTokens,
+		loadRepository,
+		pickRepository,
+		saveRepository
+	} from '#lib/restore-repository.ts';
 	import { getSession } from '#lib/stores/session.svelte.ts';
+	import { showSkeleton } from '#lib/skeleton.svelte.ts';
 
 	const PAGE_SIZE = 25;
 	const ADDRESS_DELAY = 300;
@@ -55,9 +62,11 @@
 	// A newer request makes the answer of an older one obsolete.
 	let generation = 0;
 	let addressTimer: ReturnType<typeof setTimeout> | undefined;
+	const addressGuard = addressTokens();
 
 	const canRestore = $derived(['admin', 'operator'].includes(getSession()?.role ?? ''));
 	const snapshots = $derived(view?.state === 'done' ? view.snapshots : []);
+	const skeleton = showSkeleton(() => loading || (pending && !view));
 	const matching = $derived(
 		[...applyFilters(snapshots, filters, Date.now())].sort(
 			(left, right) => timeOf(right) - timeOf(left)
@@ -74,13 +83,14 @@
 
 	function meta(snapshot: SnapshotItem): ListMeta[] {
 		const [first, ...rest] = snapshot.paths;
+		const tags = snapshotTagChips(snapshot.tags, profiles, {
+			href: (id) => resolve('/(app)/profiles/[id]', { id }),
+			title: (name) => t('restore.openProfile', { name })
+		});
 		return [
 			snapshot.hostname,
 			first ? { text: rest.length > 0 ? `${first} +${rest.length}` : first, mono: true } : null,
-			{
-				text: snapshot.tags.map((tag) => tagLabel(tag, profiles)).join(', '),
-				title: snapshot.tags.join(', ')
-			},
+			tags.length > 0 ? { tags } : null,
 			{ text: snapshot.short_id, mono: true }
 		];
 	}
@@ -133,7 +143,8 @@
 		return stored.hosts.length === 0 && stored.tags.length === 0 && stored.paths.length === 0;
 	}
 
-	function remember(): void {
+	function remember(token: number): void {
+		if (!addressGuard.isCurrent(token)) return;
 		const address = `${resolve('/(app)/restore')}?${filtersToQuery(filters, { repository: repositoryId, ...targetExtra(query) })}`;
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- the address starts with a resolved path
 		void goto(address, { replace: true, reset: false });
@@ -141,7 +152,8 @@
 
 	function rememberSoon(): void {
 		clearTimeout(addressTimer);
-		addressTimer = setTimeout(remember, ADDRESS_DELAY);
+		const token = addressGuard.begin();
+		addressTimer = setTimeout(() => remember(token), ADDRESS_DELAY);
 	}
 
 	/** Reads the stored list of the repository. A repository without a whole one gets a request. */
@@ -207,7 +219,8 @@
 
 	function changeRepository(): void {
 		saveRepository(repositoryId);
-		void open().then(remember);
+		const token = addressGuard.begin();
+		void open().then(() => remember(token));
 	}
 
 	// The address starts with a resolved path; only the query string follows it.
@@ -242,7 +255,10 @@
 			}
 			await open();
 		})();
-		return () => clearTimeout(addressTimer);
+		return () => {
+			clearTimeout(addressTimer);
+			addressGuard.close();
+		};
 	});
 </script>
 
@@ -324,10 +340,12 @@
 		{/if}
 
 		{#if loading || (pending && !view)}
-			<div class="list__state">
-				<p class="muted">{t('restore.listLoading')}</p>
-				<Skeleton variant="row" />
-			</div>
+			{#if skeleton()}
+				<div class="list__state">
+					<p class="muted">{t('restore.listLoading')}</p>
+					<Skeleton variant="row" />
+				</div>
+			{/if}
 		{:else if view?.state === 'done' && snapshots.length === 0}
 			<EmptyState
 				icon="restore"

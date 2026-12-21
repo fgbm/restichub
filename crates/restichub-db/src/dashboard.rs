@@ -173,7 +173,6 @@ async fn repository_locks_page(
          LEFT JOIN LATERAL ( \
              SELECT j.id, j.agent_id, j.stale_lock_since FROM jobs j \
              WHERE j.repository_id = r.id AND j.stale_lock_since IS NOT NULL \
-               AND j.status IN ('queued', 'sent', 'running') \
              ORDER BY j.stale_lock_since, j.id LIMIT 1) s ON true \
          LEFT JOIN agents a ON a.tenant_id = r.tenant_id AND a.id = s.agent_id \
          WHERE ($1::text IS NULL OR (r.name, r.id) > ($1::text, $2::uuid)) \

@@ -136,7 +136,7 @@ async fn write_progress(state: &AppState, job_id: JobId, update: &ProgressUpdate
             job_id,
             update.agent,
             cutoff,
-            "step_progress",
+            DataKind::Progress,
         )
         .await?;
         if owned.is_none() {
@@ -189,24 +189,27 @@ pub async fn handle_step_result(
     if refused_before(state, agent, job_id) {
         return WriteOutcome::Ignored;
     }
-    let Some(step) = step_of(result) else {
+    if step_status(result).is_none() {
         return WriteOutcome::Ignored;
-    };
+    }
     let cutoff = write_cutoff(state);
     let now = state.auth().clock.now();
     let Some(mut tx) = state.db().begin_tenant_or_log(tenant, "step result").await else {
         return WriteOutcome::Transient;
     };
     let outcome = async {
-        let Some(job) = owned_job(state, &mut tx, job_id, agent, cutoff, "step_result").await?
+        let Some(job) = owned_job(state, &mut tx, job_id, agent, cutoff, DataKind::Step).await?
         else {
             return Ok(false);
         };
-        job_steps::upsert(&mut tx, job_id, &step).await?;
-        if step.status == StepStatus::Success {
-            browse::store_listing(&mut tx, &job, result.output.as_ref(), now).await?;
-        }
-        Ok(true)
+        store_steps(
+            &mut tx,
+            &job,
+            &result.job_id,
+            std::slice::from_ref(result),
+            now,
+        )
+        .await
     }
     .await;
     let written = finish(tx, outcome, job_id, "step result").await;
@@ -214,6 +217,45 @@ pub async fn handle_step_result(
         state.events().job_progress(tenant, job_id);
     }
     written
+}
+
+async fn store_steps(
+    tx: &mut restichub_db::TenantTx<'_>,
+    job: &Job,
+    job_id: &str,
+    steps: &[StepResult],
+    now: OffsetDateTime,
+) -> Result<bool, restichub_db::DbError> {
+    let mut marks = crate::queue::stale::StepMarks::default();
+    let mut full = false;
+    let mut stored = false;
+    for result in steps {
+        if result.job_id != job_id {
+            continue;
+        }
+        let Some(status) = step_status(result) else {
+            continue;
+        };
+        // The last prune can follow more forget steps than the history holds (ADR-0034).
+        marks.include(result);
+        if full {
+            continue;
+        }
+        let step = step_of(result, status);
+        if !job_steps::upsert(tx, job.id, &step).await? {
+            full = true;
+            continue;
+        }
+        stored = true;
+        if step.status == StepStatus::Success {
+            browse::store_listing(tx, job, result.output.as_ref(), now).await?;
+        }
+    }
+    // A replay must not put a cleared lock back on a finished job (AC-SC-06).
+    if matches!(job.status, JobStatus::Sent | JobStatus::Running) {
+        stored |= marks.store(tx, job.id, now).await?;
+    }
+    Ok(stored)
 }
 
 /// Why the control plane never stores a log chunk (FR-LG-07).
@@ -293,13 +335,8 @@ pub async fn handle_job_result_data(
     if refused_before(state, agent, job_id) {
         return WriteOutcome::Ignored;
     }
-    // Only a job that takes writes now keeps its steps and log tail. A queued or a foreign job
-    // gets nothing here; a database error reaches `handle_job_result` next and closes the stream
-    // (FR-PR-07).
-    if !job_is_owned(state, tenant, agent, job_id, "job_result").await {
-        return WriteOutcome::Ignored;
-    }
-    state.progress_throttle().forget((agent, job_id));
+    let now = state.auth().clock.now();
+    let cutoff = write_cutoff(state);
     let Some(mut tx) = state
         .db()
         .begin_tenant_or_log(tenant, "job result data")
@@ -308,18 +345,20 @@ pub async fn handle_job_result_data(
         return WriteOutcome::Transient;
     };
     let outcome = async {
-        for step in result.steps.iter().filter_map(step_of) {
-            if !job_steps::upsert(&mut tx, job_id, &step).await? {
-                break;
-            }
-        }
-        job_steps::delete_progress(&mut tx, job_id).await
+        let Some(job) = owned_job(state, &mut tx, job_id, agent, cutoff, DataKind::Result).await?
+        else {
+            return Ok(false);
+        };
+        store_steps(&mut tx, &job, &result.job_id, &result.steps, now).await?;
+        job_steps::delete_progress(&mut tx, job_id).await?;
+        Ok(true)
     }
     .await;
-    let written = finish(tx, outcome.map(|()| true), job_id, "job result data").await;
+    let written = finish(tx, outcome, job_id, "job result data").await;
     if written != WriteOutcome::Stored {
         return written;
     }
+    state.progress_throttle().forget((agent, job_id));
 
     let store = DatabaseLogStore::new(state.db().clone());
     for chunk in result
@@ -346,16 +385,6 @@ enum Ownership {
     Refused,
     /// The job may take writes later, or the database did not answer.
     Retry,
-}
-
-async fn job_is_owned(
-    state: &AppState,
-    tenant: TenantId,
-    agent: AgentId,
-    job: JobId,
-    kind: &'static str,
-) -> bool {
-    ownership(state, tenant, agent, job, kind).await == Ownership::Owned
 }
 
 async fn ownership(
@@ -425,6 +454,23 @@ fn write_cutoff(state: &AppState) -> OffsetDateTime {
     state.auth().clock.now() - time::Duration::days(i64::from(state.log_retention_days()))
 }
 
+#[derive(Clone, Copy)]
+enum DataKind {
+    Progress,
+    Step,
+    Result,
+}
+
+impl DataKind {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Progress => "step_progress",
+            Self::Step => "step_result",
+            Self::Result => "job_result",
+        }
+    }
+}
+
 /// Reads the job when it belongs to the agent, has left the queue and takes writes.
 ///
 /// A message for the job of another agent, or for a job that the control plane has not sent yet,
@@ -436,11 +482,15 @@ async fn owned_job(
     job: JobId,
     agent: AgentId,
     cutoff: OffsetDateTime,
-    kind: &'static str,
+    kind: DataKind,
 ) -> Result<Option<Job>, restichub_db::DbError> {
-    let found = job_repo::get(tx, job).await?;
+    let found = match kind {
+        // The progress write takes its own share lock. Only results can change lock marks.
+        DataKind::Progress => job_repo::get(tx, job).await?,
+        DataKind::Step | DataKind::Result => job_repo::get_for_update(tx, job).await?,
+    };
     if let Some(refusal) = refusal_of(found.as_ref(), agent) {
-        refusal_audit::refused_message(state, tx, agent, job, kind, refusal).await?;
+        refusal_audit::refused_message(state, tx, agent, job, kind.message(), refusal).await?;
     }
     let ownership = classify(found.as_ref(), agent, cutoff);
     if ownership == Ownership::Refused {
@@ -496,12 +546,11 @@ fn chunk_of(chunk: &LogChunk) -> Result<NewChunk, ChunkRefusal> {
     })
 }
 
-/// Converts a step result of the agent to the stored form. `None` for an invalid result.
-fn step_of(result: &StepResult) -> Option<JobStep> {
+fn step_status(result: &StepResult) -> Option<StepStatus> {
     if !valid_step_id(&result.step_id) {
         return None;
     }
-    let status = match ProtoStepStatus::try_from(result.status).ok()? {
+    Some(match ProtoStepStatus::try_from(result.status).ok()? {
         ProtoStepStatus::Success => StepStatus::Success,
         ProtoStepStatus::Warning => StepStatus::Warning,
         ProtoStepStatus::Retry => StepStatus::Retry,
@@ -510,12 +559,15 @@ fn step_of(result: &StepResult) -> Option<JobStep> {
         ProtoStepStatus::Failed => StepStatus::Failed,
         ProtoStepStatus::Skipped => StepStatus::Skipped,
         ProtoStepStatus::Unspecified => return None,
-    };
+    })
+}
+
+fn step_of(result: &StepResult, status: StepStatus) -> JobStep {
     let (error_code, error_params) = match &result.error {
         Some(error) => error_of(error),
         None => (None, BTreeMap::new()),
     };
-    Some(JobStep {
+    JobStep {
         step_id: result.step_id.clone(),
         status,
         exit_code: result.exit_code,
@@ -525,7 +577,7 @@ fn step_of(result: &StepResult) -> Option<JobStep> {
         error_params,
         possible_stale_lock: result.possible_stale_lock,
         output: output_of(result.output.as_ref()),
-    })
+    }
 }
 
 fn error_of(error: &ErrorDetail) -> (Option<String>, BTreeMap<String, String>) {
@@ -712,6 +764,6 @@ mod tests {
             step_id: "backup".to_owned(),
             ..StepResult::default()
         };
-        assert!(step_of(&result).is_none());
+        assert!(step_status(&result).is_none());
     }
 }

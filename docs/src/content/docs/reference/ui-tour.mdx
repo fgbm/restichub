@@ -23,7 +23,7 @@ The interface keeps your view in the browser and shows it again on your next vis
 
 ## Record pages
 
-Select the name of a record to open its page, for example the page of a job or a profile. A form page has sections that you can expand and collapse. The panel on the right side shows the result of the form. The bar at the bottom of the page tells if the form has changes and holds "Save". On the page of a record that exists, "Save" is available only when the form has changes. "Cancel" shows only when the form has changes.
+Select a record in a list to open its page, for example the page of a job or a profile. To open the page in a new tab, select the record with Ctrl or with the middle mouse button. A form page has sections that you can expand and collapse. The panel on the right side shows the result of the form. The bar at the bottom of the page tells if the form has changes and holds "Save". On the page of a record that exists, "Save" is available only when the form has changes. "Cancel" shows only when the form has changes.
 
 ## Overview
 
@@ -33,7 +33,7 @@ The overview shows the hosts online, the plans at risk, the open alerts and the 
 
 ## Hosts
 
-The list shows each host with its last contact, system and agent version. "Add host" makes a one-time enrollment token. See [Add a host](/restichub/getting-started/add-a-host/).
+The list shows each host with its system and labels. It also shows the last contact of a host that is offline, an agent that needs an update, and a host that runs server scripts. "Add host" shows the install command with a one-time enrollment token. See [Add a host](/restichub/getting-started/add-a-host/).
 
 <Screen name="hosts-list-online" alt="The list of hosts with three online hosts" />
 
@@ -81,10 +81,11 @@ The audit log shows each recorded operation with its actor. It opens with the la
 
 ## Settings
 
-Only an Admin sees "Settings". The page has three groups:
+Only an Admin sees "Settings". The page has four groups:
 
 - "Access": "Users", "API tokens" and "Secrets".
 - "Notifications": "Channels" and "Alert rules".
+- "Hosts": "Agent installation".
 - "Scripts": "Script templates" and "Job templates".
 
 <Screen name="settings-access" alt="The settings page with the list of users" />

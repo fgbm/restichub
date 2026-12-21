@@ -19,6 +19,7 @@ export const endpoints = {
 		create: '/setup'
 	},
 	instance: '/instance',
+	about: '/about',
 	users: {
 		list: '/users',
 		create: '/users',
@@ -33,6 +34,7 @@ export const endpoints = {
 	agents: {
 		list: '/agents',
 		byId: (id: string) => `/agents/${encodeURIComponent(id)}`,
+		update: (id: string) => `/agents/${encodeURIComponent(id)}/update`,
 		revoke: (id: string) => `/agents/${encodeURIComponent(id)}/revoke`,
 		reenroll: (id: string) => `/agents/${encodeURIComponent(id)}/reenroll`,
 		replace: (id: string) => `/agents/${encodeURIComponent(id)}/replace`,
@@ -68,6 +70,7 @@ export const endpoints = {
 		defaults: '/profiles/defaults',
 		create: '/profiles',
 		preview: '/profiles/preview',
+		importValidate: '/profiles/import/validate',
 		byId: (id: string) => `/profiles/${encodeURIComponent(id)}`,
 		usage: (id: string) => `/profiles/${encodeURIComponent(id)}/usage`
 	},
@@ -98,6 +101,7 @@ export const endpoints = {
 	},
 	dashboard: '/dashboard',
 	events: '/events',
+	hostInstallation: '/host-installation',
 	alerts: {
 		list: '/alerts',
 		rules: '/alert-rules'

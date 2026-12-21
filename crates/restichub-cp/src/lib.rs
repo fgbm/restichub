@@ -3,13 +3,16 @@
 //! The crate holds the configuration, the HTTP server, the local authentication and the error type
 //! of the control plane (ADR-0023).
 
+pub mod about;
 pub mod agent_list;
 pub mod agent_listener;
 pub mod agent_stream;
+pub mod agent_update;
 pub mod agent_version;
 pub mod agents;
 pub mod alerts;
 pub mod alerts_api;
+pub mod api_path;
 pub mod api_tokens;
 pub mod audit;
 pub mod audit_limit;
@@ -25,13 +28,17 @@ pub mod delete_check;
 pub mod delivery;
 pub mod enrollment;
 pub mod enrollment_tokens;
+pub mod environment;
 pub mod error;
 pub mod events;
 pub mod harden;
+pub mod host_files;
+pub mod host_installation;
 pub mod instance;
 pub mod job_api;
 pub mod job_data;
 pub mod job_detail;
+pub mod job_expiry;
 pub mod job_result_params;
 pub mod job_signing;
 pub mod jobs;

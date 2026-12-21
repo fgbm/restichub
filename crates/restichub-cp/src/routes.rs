@@ -68,6 +68,18 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: "get",
+        path: "/download/{file}",
+        access: Access::Public,
+        handler: || routes!(crate::host_files::download),
+    },
+    Route {
+        method: "get",
+        path: "/download/restic/{file}",
+        access: Access::Public,
+        handler: || routes!(crate::host_files::download_restic),
+    },
+    Route {
+        method: "get",
         path: "/api/v1/openapi.json",
         access: Access::Public,
         handler: || routes!(crate::server::openapi),
@@ -135,6 +147,12 @@ pub const ROUTES: &[Route] = &[
         path: "/api/v1/instance",
         access: Access::Public,
         handler: || routes!(crate::instance::instance),
+    },
+    Route {
+        method: "get",
+        path: "/api/v1/about",
+        access: Access::Protected(Operation::AboutRead),
+        handler: || routes!(crate::about::about),
     },
     Route {
         method: "get",
@@ -411,7 +429,16 @@ pub const ROUTES: &[Route] = &[
         path: "/api/v1/agents/{id}",
         access: Access::Protected(Operation::AgentsWrite),
         handler: || {
-            routes!(crate::agents::rename_agent)
+            routes!(crate::agents::edit_agent)
+                .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
+        },
+    },
+    Route {
+        method: "post",
+        path: "/api/v1/agents/{id}/update",
+        access: Access::Protected(Operation::AgentsWrite),
+        handler: || {
+            routes!(crate::agent_update::update_agent)
                 .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
         },
     },
@@ -723,6 +750,15 @@ pub const ROUTES: &[Route] = &[
     },
     Route {
         method: "post",
+        path: "/api/v1/profiles/import/validate",
+        access: Access::Protected(Operation::ProfilesWrite),
+        handler: || {
+            routes!(crate::profiles::validate_profile_import)
+                .layer(axum::extract::DefaultBodyLimit::max(SCRIPT_BODY_LIMIT))
+        },
+    },
+    Route {
+        method: "post",
         path: "/api/v1/profiles/preview",
         access: Access::Protected(Operation::ProfilesRead),
         handler: || {
@@ -817,6 +853,21 @@ pub const ROUTES: &[Route] = &[
         access: Access::Protected(Operation::AlertsWrite),
         handler: || {
             routes!(crate::alerts_api::put_rules)
+                .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
+        },
+    },
+    Route {
+        method: "get",
+        path: "/api/v1/host-installation",
+        access: Access::Protected(Operation::HostInstallationRead),
+        handler: || routes!(crate::host_installation::get_host_installation),
+    },
+    Route {
+        method: "put",
+        path: "/api/v1/host-installation",
+        access: Access::Protected(Operation::HostInstallationWrite),
+        handler: || {
+            routes!(crate::host_installation::put_host_installation)
                 .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
         },
     },

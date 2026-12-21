@@ -181,7 +181,7 @@ async fn fr_ui_01_the_repository_list_shows_the_lock_the_last_check_and_the_snap
         tenant,
         host,
         locked,
-        "kind = 'backup', stale_lock_since = now() - interval '1 hour'",
+        "kind = 'backup', status = 'failed', finished_at = now(), stale_lock_since = now() - interval '1 hour'",
     )
     .await;
     job(

@@ -1,6 +1,6 @@
 //! The agent registry endpoints (ADR-0026, FR-ID-04, FR-TN-01, FR-TN-03).
 //!
-//! An Admin lists, reads, renames and revokes the agents of its tenant. A Viewer reads. The
+//! An Admin lists, reads, renames, relabels and revokes the agents of its tenant. A Viewer reads. The
 //! platform tenant gets HTTP 403 (the endpoints are tenant-only). An agent of another tenant gives
 //! HTTP 404 (AC-TN-01).
 //!
@@ -9,7 +9,7 @@
 //! the revocation sweep (AC-ID-04).
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use restichub_db::agents as repo;
 use restichub_db::audit::{AuditAction, diff};
@@ -20,6 +20,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
@@ -107,6 +108,8 @@ pub struct AgentView {
     pub protocol_version: Option<String>,
     /// The package version of the control plane that serves the request.
     pub control_plane_version: String,
+    pub supports_update: bool,
+    pub update_status: Option<restichub_db::agent_update::UpdateStatus>,
     pub version_status: crate::agent_version::AgentVersionStatus,
     pub status: AgentStatus,
     /// Whether the host has an open stream to a control plane instance, as the database records it.
@@ -119,7 +122,7 @@ pub struct AgentView {
     pub created_at: String,
     pub revoked_at: Option<String>,
     pub revoked_by_user_id: Option<String>,
-    /// Another active host of the tenant that reported the same machine identifier.
+    /// Another active host of the tenant that can be a record of the same computer.
     pub possible_duplicate_of: Option<DuplicateOfView>,
 }
 
@@ -135,7 +138,11 @@ pub struct DuplicateOfView {
 }
 
 impl AgentView {
-    pub(crate) fn new(agent: &repo::Agent, now: OffsetDateTime) -> Self {
+    pub(crate) fn new(
+        agent: &repo::Agent,
+        now: OffsetDateTime,
+        files: &crate::host_files::HostFiles,
+    ) -> Self {
         Self {
             id: agent.id.to_string(),
             hostname: agent.hostname.clone(),
@@ -156,6 +163,10 @@ impl AgentView {
                 .zip(agent.protocol_version_minor)
                 .map(|(major, minor)| format!("{major}.{minor}")),
             control_plane_version: crate::agent_version::CONTROL_PLANE_VERSION.to_owned(),
+            supports_update: restichub_proto::AgentCapability::AgentUpdateV1
+                .is_listed(&agent.capabilities)
+                && files.has_update(&agent.os, &agent.arch),
+            update_status: crate::agent_update::status(agent, now),
             version_status: crate::agent_version::status(
                 &agent.agent_version,
                 agent
@@ -190,8 +201,12 @@ impl AgentView {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RenameAgentRequest {
-    pub hostname: String,
+pub struct EditAgentRequest {
+    /// Unchanged when absent.
+    pub hostname: Option<String>,
+    /// Replaces the whole set; unchanged when absent. Each item holds 1 to 63 characters from
+    /// `a-z`, `0-9` and `-`. Duplicates are removed.
+    pub labels: Option<Vec<String>>,
 }
 
 /// Reads one agent of the tenant.
@@ -209,7 +224,7 @@ pub struct RenameAgentRequest {
 pub async fn get_agent(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<AgentView>, ApiError> {
     context.authorize(Operation::AgentsRead)?;
     let agent_id = parse_agent_id(&id)?;
@@ -217,46 +232,74 @@ pub async fn get_agent(
         .tenant_tx(&state, async |tx| Ok(repo::get(tx, agent_id).await?))
         .await?;
     match agent {
-        Some(agent) => Ok(Json(AgentView::new(&agent, state.auth().clock.now()))),
+        Some(agent) => Ok(Json(AgentView::new(
+            &agent,
+            state.auth().clock.now(),
+            state.host_files(),
+        ))),
         None => Err(ApiError::not_found()),
     }
 }
 
-/// Renames an agent of the tenant.
+/// Changes the name or the labels of an agent of the tenant (FR-ID-12).
 #[utoipa::path(
     patch,
     path = "/api/v1/agents/{id}",
     security(("cookie" = []), ("bearer" = [])),
     params(("id" = String, Path, description = "The identifier of the agent.")),
-    request_body = RenameAgentRequest,
+    request_body = EditAgentRequest,
     responses(
-        (status = 200, description = "The renamed agent.", body = AgentView),
+        (status = 200, description = "The changed agent.", body = AgentView),
         (status = 400, description = "A field is not valid.", body = crate::error::ProblemBody),
         crate::error::ProtectedResponses,
         (status = 404, description = "The agent is not found.", body = crate::error::ProblemBody)
     )
 )]
-pub async fn rename_agent(
+pub async fn edit_agent(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
-    ApiJson(body): ApiJson<RenameAgentRequest>,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<EditAgentRequest>,
 ) -> Result<Json<AgentView>, ApiError> {
     context.authorize(Operation::AgentsWrite)?;
     let agent_id = parse_agent_id(&id)?;
-    let hostname = crate::validation::validate_display_name("hostname", &body.hostname)?;
+    let hostname = body
+        .hostname
+        .as_deref()
+        .map(|value| crate::validation::validate_display_name("hostname", value))
+        .transpose()?;
+    let labels = body
+        .labels
+        .as_deref()
+        .map(|values| crate::validation::validate_labels("labels", values))
+        .transpose()?;
     let agent = context
         .tenant_tx(&state, async |tx| {
             let Some(current) = repo::get(tx, agent_id).await? else {
                 return Ok(None);
             };
-            if current.hostname != hostname {
-                repo::rename(tx, agent_id, &hostname).await?;
+            let mut old = serde_json::Map::new();
+            let mut new = serde_json::Map::new();
+            if let Some(hostname) = hostname.as_deref()
+                && current.hostname != hostname
+            {
+                repo::rename(tx, agent_id, hostname).await?;
+                old.insert("hostname".into(), current.hostname.clone().into());
+                new.insert("hostname".into(), hostname.into());
+            }
+            if let Some(labels) = labels.as_deref()
+                && current.labels != labels
+            {
+                repo::set_labels(tx, agent_id, labels).await?;
+                old.insert("labels".into(), current.labels.clone().into());
+                new.insert("labels".into(), labels.into());
+            }
+            if !new.is_empty() {
                 let mut event =
                     context.audit_event(AuditAction::AgentUpdate, "agent", agent_id.as_uuid());
                 event.diff = Some(diff(
-                    Some(&serde_json::json!({"hostname": current.hostname})),
-                    Some(&serde_json::json!({"hostname": hostname})),
+                    Some(&serde_json::Value::Object(old)),
+                    Some(&serde_json::Value::Object(new)),
                     &[],
                 ));
                 restichub_db::audit::insert(tx, &event).await?;
@@ -265,7 +308,11 @@ pub async fn rename_agent(
         })
         .await?;
     match agent {
-        Some(agent) => Ok(Json(AgentView::new(&agent, state.auth().clock.now()))),
+        Some(agent) => Ok(Json(AgentView::new(
+            &agent,
+            state.auth().clock.now(),
+            state.host_files(),
+        ))),
         None => Err(ApiError::not_found()),
     }
 }
@@ -288,7 +335,7 @@ pub async fn rename_agent(
 pub async fn revoke_agent(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::AgentsWrite)?;
     let agent_id = parse_agent_id(&id)?;
@@ -347,7 +394,7 @@ pub struct ReenrollAgentRequest {
 pub async fn reenroll_agent(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(body): ApiJson<ReenrollAgentRequest>,
 ) -> Result<
     (
@@ -390,9 +437,10 @@ pub struct ReplaceAgentResponse {
 /// and revokes the old record (FR-ID-01).
 ///
 /// Both records must be active and must report the same machine identifier. This record must be
-/// newer than the old one, and the old one must have been silent for the online window, otherwise
-/// the answer is HTTP 404 or HTTP 409 `agent_recently_online`. The move and the revoke commit in
-/// one transaction; the running jobs of the old record are cancelled as for a revoke (FR-ID-04).
+/// newer than the old one, and the old one must have been silent since this record enrolled,
+/// otherwise the answer is HTTP 404. A contact of the old one within the online window gives HTTP
+/// 409 `agent_recently_online`. The move and the revoke commit in one transaction; the running jobs
+/// of the old record are cancelled as for a revoke (FR-ID-04).
 #[utoipa::path(
     post,
     path = "/api/v1/agents/{id}/replace",
@@ -411,7 +459,7 @@ pub struct ReplaceAgentResponse {
 pub async fn replace_agent(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(body): ApiJson<ReplaceAgentRequest>,
 ) -> Result<Json<ReplaceAgentResponse>, ApiError> {
     context.authorize(Operation::AgentsWrite)?;
@@ -495,7 +543,7 @@ pub async fn replace_agent(
     }))
 }
 
-fn parse_agent_id(value: &str) -> Result<AgentId, ApiError> {
+pub(crate) fn parse_agent_id(value: &str) -> Result<AgentId, ApiError> {
     Uuid::parse_str(value)
         .map(AgentId::from_uuid)
         .map_err(|error| {

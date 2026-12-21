@@ -64,6 +64,17 @@
 		if (type === 'leave' || !window.confirm(t('rp.unsaved'))) cancel();
 	});
 
+	// "Save" sticks to the bottom edge, so the notices of a save can be above the window.
+	let notices = $state<HTMLElement>();
+	let wasSaving = false;
+	$effect(() => {
+		const saving = Boolean(save?.saving);
+		if (wasSaving && !saving && notices?.childElementCount) {
+			notices.scrollIntoView?.({ block: 'nearest' });
+		}
+		wasSaving = saving;
+	});
+
 	function discard(): void {
 		discarding = true;
 		save?.oncancel();
@@ -93,7 +104,7 @@
 	{actions}
 >
 	{#if banners}
-		<div class="record__banners">{@render banners()}</div>
+		<div class="record__banners" bind:this={notices}>{@render banners()}</div>
 	{/if}
 	<svelte:element
 		this={onsubmit ? 'form' : 'div'}
@@ -161,6 +172,7 @@
 		flex-direction: column;
 		gap: var(--rh-space-3);
 		margin-bottom: var(--rh-space-4);
+		scroll-margin-top: calc(var(--rh-layout-topbar-height) + var(--rh-space-4));
 	}
 
 	.record {
@@ -269,6 +281,24 @@
 	}
 
 	@media (max-width: 1023px) {
+		.record--side {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-areas:
+				'side'
+				'main'
+				'bar';
+		}
+
+		.record__side,
+		.record--save .record__side {
+			position: static;
+			max-height: none;
+		}
+	}
+
+	/* A settings record lives in a column that is narrower than the window, so the sections get
+	   the space of the side panel there before the window gets narrow. */
+	@container settings-column (max-width: 900px) {
 		.record--side {
 			grid-template-columns: minmax(0, 1fr);
 			grid-template-areas:

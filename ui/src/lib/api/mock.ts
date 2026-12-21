@@ -21,9 +21,11 @@ import {
 	docsTenants
 } from './mock-docs';
 import type {
+	About,
 	Agent,
 	AgentListResponse,
 	AgentQuery,
+	HostInstallation,
 	HostState,
 	AlertListResponse,
 	HostParameters,
@@ -43,6 +45,7 @@ import type {
 	CreateApiTokenRequest,
 	CreateChannelRequest,
 	Dashboard,
+	EditAgentRequest,
 	CreateEnrollmentTokenRequest,
 	CreateJobTemplateRequest,
 	CreatePlatformUserRequest,
@@ -85,6 +88,7 @@ import type {
 	PreviewResponse,
 	PreviewScheduleRequest,
 	Profile,
+	ProfileImportResponse,
 	ProfileResponse,
 	Repository,
 	ResetPasswordRequest,
@@ -117,6 +121,10 @@ import type {
 } from './types';
 
 import { nextRunsFromCron } from '#lib/schedule.ts';
+// The examples come straight from their files: the import model reaches the service, which loads
+// this mock with a top-level await.
+import EXAMPLE_FILES from '../examples/profile.yaml?raw';
+import EXAMPLE_SCRIPT from '../examples/profile-script.yaml?raw';
 import { detailOf, logPageOf, SCRIPTED_PLAN } from './mock-jobs';
 
 const REDACTED = '<redacted>';
@@ -145,15 +153,13 @@ function pathsForOs(
 	return [...(paths.all ?? []), ...extra];
 }
 
-/// The save-time warnings of the mock (FR-PF-05). The VSS flag is a warning for a non-Windows
-/// target, not a refusal.
+/// The save-time warnings of the mock (FR-PF-05, FR-PF-14). The VSS flag is a warning for a
+/// non-Windows system that has paths, not a refusal.
 function warningsFor(profile: Profile): { field: string; reason: string; os?: string }[] {
-	const warnings: { field: string; reason: string; os?: string }[] = [];
-	if (profile.options?.use_fs_snapshot) {
-		warnings.push({ field: 'options.use_fs_snapshot', reason: 'unsupported', os: 'linux' });
-		warnings.push({ field: 'options.use_fs_snapshot', reason: 'unsupported', os: 'macos' });
-	}
-	return warnings;
+	if (!profile.options?.use_fs_snapshot) return [];
+	return ['linux', 'macos']
+		.filter((os) => pathsForOs(profile, os).length > 0)
+		.map((os) => ({ field: 'options.use_fs_snapshot', reason: 'unsupported', os }));
 }
 
 /// A problem error that the UI reads as an API problem, the way the HTTP client does.
@@ -285,6 +291,7 @@ function makeAgents(): Agent[] {
 		certificate_serial: '0f' + id.padStart(14, '0'),
 		protocol_version: options.protocol ?? '1.1',
 		control_plane_version: '0.4.2',
+		supports_update: true,
 		version_status: options.versionStatus ?? 'current',
 		revoked_at: options.status === 'revoked' ? iso(60) : null,
 		// A Linux host that turned the trust mode on lists its interpreters (FR-HK-08).
@@ -1087,6 +1094,7 @@ export class MockApiService {
 	private tokens: ApiToken[] = makeTokens();
 	private agents: Agent[] = makeAgents();
 	private enrollmentTokens: EnrollmentToken[] = [];
+	private hostInstallation: HostInstallation = { restic_source: 'github' };
 	private repositories: Repository[] = makeRepositories();
 	private jobs: MockJob[] = makeJobs();
 	private maintenance = new Map<
@@ -1185,6 +1193,25 @@ export class MockApiService {
 
 	async instance(): Promise<Instance> {
 		return { tenancy_mode: 'multi', setup_required: !this.setupDone };
+	}
+
+	async about(): Promise<About> {
+		return {
+			version: '0.1.0-rc.1',
+			prerelease: true,
+			revision: 'dev',
+			protocol: { major: 1, minor: 1 },
+			agent_protocol: { major: 1, minimum_minor: 0 },
+			schema_level: 60,
+			environment: {
+				os: 'linux',
+				os_version: 'Ubuntu 24.04.1 LTS',
+				kernel: '6.8.0-45-generic',
+				arch: 'x86_64',
+				container: true,
+				database: '16.4'
+			}
+		};
 	}
 
 	async setup(_request: SetupRequest): Promise<Me> {
@@ -1494,9 +1521,10 @@ export class MockApiService {
 		if (missing.length === 0) return;
 		throw new ApiError({
 			status: 400,
-			code: 'parameter_missing',
+			code: 'invalid_argument',
 			title: 'Bad Request',
-			field: 'parameters',
+			field: 'parameter_values',
+			reason: 'parameter_missing',
 			parameters: missing
 		});
 	}
@@ -1505,9 +1533,10 @@ export class MockApiService {
 	private plansRefusal(plans: Plan[], names: string[] = []): ApiError {
 		return new ApiError({
 			status: 400,
-			code: 'parameter_missing_in_plans',
+			code: 'invalid_argument',
 			title: 'Bad Request',
 			field: 'parameters',
+			reason: 'parameter_missing_in_plans',
 			parameters: names,
 			blockers: {
 				items: plans.map((plan) => ({ kind: 'plan', id: plan.id, name: plan.name })),
@@ -1516,11 +1545,20 @@ export class MockApiService {
 		});
 	}
 
-	async renameAgent(id: string, hostname: string): Promise<Agent> {
+	async editAgent(id: string, changes: EditAgentRequest): Promise<Agent> {
 		const agent = this.agents.find((item) => item.id === id);
 		if (!agent) throw new Error('not found');
-		agent.hostname = hostname;
+		if (changes.hostname != null) agent.hostname = changes.hostname;
+		if (changes.labels != null) agent.labels = [...new Set(changes.labels)];
 		return agent;
+	}
+
+	async updateAgent(id: string, version: string): Promise<void> {
+		const agent = this.agents.find((item) => item.id === id);
+		if (!agent || version !== agent.control_plane_version) throw new Error('conflict');
+		agent.update_status = 'installed';
+		agent.agent_version = version;
+		agent.version_status = 'current';
 	}
 
 	async revokeAgent(id: string): Promise<void> {
@@ -2337,6 +2375,15 @@ export class MockApiService {
 		return this.alertMock.updateAlertRules(request);
 	}
 
+	async getHostInstallation(): Promise<HostInstallation> {
+		return { ...this.hostInstallation };
+	}
+
+	async updateHostInstallation(request: HostInstallation): Promise<HostInstallation> {
+		this.hostInstallation = { ...request };
+		return this.getHostInstallation();
+	}
+
 	async listChannels(): Promise<ChannelList> {
 		return this.alertMock.listChannels();
 	}
@@ -2534,6 +2581,83 @@ export class MockApiService {
 			time_zone: request.time_zone,
 			runs: nextRunsFromCron(request.cron, request.time_zone, count)
 		};
+	}
+
+	// The mock has no YAML parser: it knows the two examples of the prompt by their exact text, and
+	// it refuses any other text at its first position.
+	async validateProfileImport(yaml: string): Promise<ProfileImportResponse> {
+		const options = {
+			use_fs_snapshot: false,
+			one_file_system: false,
+			exclude_caches: false,
+			limit_upload_kib: 0,
+			limit_download_kib: 0,
+			priority: 'normal' as const,
+			stall_timeout_minutes: 60,
+			max_duration_minutes: 2880
+		};
+		const base = { excludes: [], exclude_files: [], tags: [], options, scripts: [], check: null };
+		if (yaml === EXAMPLE_FILES) {
+			return {
+				profile: {
+					...base,
+					name: 'Site uploads',
+					paths: { all: [], windows: [], linux: ['/srv/{{param.site}}/uploads'], macos: [] },
+					excludes: ['*.tmp'],
+					parameters: [
+						{
+							name: 'site',
+							kind: 'text',
+							required: true,
+							description: 'Site directory under /srv',
+							hidden: false
+						}
+					],
+					retention: { keep_daily: 7, keep_weekly: 4 }
+				},
+				warnings: []
+			};
+		}
+		if (yaml === EXAMPLE_SCRIPT) {
+			return {
+				profile: {
+					...base,
+					name: 'PostgreSQL app dump',
+					paths: { all: [], windows: [], linux: ['/var/backups/restichub/app.dump'], macos: [] },
+					parameters: [
+						{
+							name: 'app_pg_password',
+							kind: 'secret',
+							required: true,
+							description: 'Password for the local PostgreSQL backup role',
+							hidden: false
+						}
+					],
+					scripts: [
+						{
+							name: 'Dump the app database',
+							interpreter: 'bash',
+							phase: 'before',
+							timeout_seconds: 3600,
+							failure_policy: 'abort_backup',
+							env: [{ name: 'PGPASSWORD', kind: 'parameter', value: 'app_pg_password' }],
+							body: EXAMPLE_SCRIPT.split('      body: |\n')[1].replace(/^ {8}/gm, '')
+						}
+					],
+					retention: null
+				},
+				warnings: []
+			};
+		}
+		throw new ApiError({
+			status: 400,
+			code: 'invalid_argument',
+			title: 'Bad Request',
+			field: 'yaml',
+			reason: 'yaml_invalid',
+			line: 1,
+			column: 1
+		});
 	}
 
 	async previewProfile(request: PreviewRequest): Promise<PreviewResponse> {

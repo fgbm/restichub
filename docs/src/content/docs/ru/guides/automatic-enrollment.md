@@ -47,6 +47,14 @@ printf 'Authorization: Bearer %s\n' "$RESTICHUB_API_TOKEN" |
 4. Выполните `register --url https://backup.example.com --token-stdin` из папки пакета от имени `root` или администратора.
 5. Передайте токен на стандартный ввод команды.
 
+Вместо шагов 1–4 хост Linux может запустить скрипт установки с сервера управления и взять токен из файла:
+
+```sh
+curl -fsSL https://backup.example.com/download/agent-install.sh | sh -s -- --url https://backup.example.com --token-file /root/restichub-token
+```
+
+Скрипт доверяет серверу управления и не проверяет выпуск (см. [Добавление хоста](/restichub/ru/getting-started/add-a-host/#установка-агента)).
+
 В скрипте используйте `--token-stdin` или `--token-file PATH`. Не используйте `--token`: другие учётные записи могут прочитать аргументы процесса.
 
 Команда выполняет такие шаги:

@@ -101,6 +101,19 @@ impl JournalSnapshot {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct DamagedJournal(PathBuf);
+
+impl std::fmt::Display for DamagedJournal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "The job journal {} is damaged. Ask an administrator to restore the journal before the service starts.",
+            self.0.display()
+        )
+    }
+}
+
 impl FileJournal {
     /// Reads the journal from `path` (ADR-0020).
     ///
@@ -114,7 +127,7 @@ impl FileJournal {
         let entries = match std::fs::read(&path) {
             Ok(bytes) => {
                 serde_json::from_slice::<StoredJournal>(&bytes)
-                    .with_context(|| format!("the job journal {} is malformed", path.display()))?
+                    .with_context(|| DamagedJournal(path.clone()))?
                     .entries
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -338,6 +351,19 @@ mod tests {
     use restichub_proto::signing::{JobJournal, JournalState};
 
     use super::{FileJournal, decode_result};
+
+    #[test]
+    fn ac_ag_01_a_damaged_journal_needs_an_administrator_and_stays_intact() {
+        let path = temp_path("damaged");
+        std::fs::write(&path, b"{").expect("write the damaged journal");
+        let Err(error) = FileJournal::load(path.clone()) else {
+            panic!("accepted a damaged journal")
+        };
+        assert!(crate::commands::needs_administrator(&error));
+        assert!(error.downcast_ref::<serde_json::Error>().is_some());
+        assert_eq!(std::fs::read(&path).expect("read the journal"), b"{");
+        std::fs::remove_file(path).expect("remove the test journal");
+    }
 
     fn temp_path(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(

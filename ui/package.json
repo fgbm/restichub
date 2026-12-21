@@ -27,15 +27,8 @@
 		"gen:icons": "node scripts/gen-icons.mjs && prettier --write src/lib/components/ui/icons.ts"
 	},
 	"overrides": {
-		"bits-ui": {
-			"@sveltejs/kit": {
-				"cookie": "^0.7.0"
-			}
-		},
-		"svelte-toolbelt": {
-			"@sveltejs/kit": {
-				"cookie": "^0.7.0"
-			}
+		"runed": {
+			"@sveltejs/kit": "$@sveltejs/kit"
 		},
 		"openapi-typescript": {
 			"typescript": "$typescript"
@@ -45,8 +38,8 @@
 		"@axe-core/playwright": "4.14.0",
 		"@eslint/js": "10.0.1",
 		"@playwright/test": "1.64.0",
-		"@sveltejs/adapter-static": "4.0.0",
-		"@sveltejs/kit": "3.0.1",
+		"@sveltejs/adapter-static": "4.0.1",
+		"@sveltejs/kit": "3.1.1",
 		"@sveltejs/vite-plugin-svelte": "7.3.1",
 		"@testing-library/jest-dom": "6.9.1",
 		"@testing-library/svelte": "5.4.2",

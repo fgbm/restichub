@@ -3,7 +3,8 @@
 # The build stages and the runtime image of the control plane.
 #
 # The web UI is built first and embedded into the Rust binary at compile time. The runtime image
-# holds the binary only and runs as a non-root user. The base images are pinned by digest.
+# holds the binary and the files for the hosts. It runs as a non-root user. The base images are
+# pinned by digest.
 
 # Stage 1: build the web UI.
 FROM node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392 AS ui
@@ -27,12 +28,19 @@ ARG RESTICHUB_BUILD_VERSION
 ARG RESTICHUB_RELEASE_VERSION
 RUN cargo build --release --locked -p restichub-cp
 
-# Stage 3: the runtime image.
+# Stage 3: the agent packages, the install scripts and restic for the hosts (ADR-0057). A release
+# replaces this empty stage: --build-context host-files=<the output of packaging/make-host-files.sh>.
+FROM scratch AS host-files
+WORKDIR /restic
+
+# Stage 4: the runtime image.
 #
 # The runtime needs no CA certificate bundle: sqlx uses rustls with the bundled `webpki-roots`.
 FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587 AS runtime
 RUN useradd --system --uid 10001 --no-create-home restichub
 COPY --from=build /src/target/release/restichub-cp /usr/local/bin/restichub-cp
+COPY --from=host-files / /usr/share/restichub/download/
+ENV RESTICHUB_DOWNLOAD_DIR=/usr/share/restichub/download
 USER restichub
 EXPOSE 8080
 ENTRYPOINT ["restichub-cp"]

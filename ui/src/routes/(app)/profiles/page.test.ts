@@ -107,6 +107,13 @@ describe('Profiles list', () => {
 		expect(mocks.goto).toHaveBeenCalledWith('/(app)/profiles/new');
 	});
 
+	it('ac_pf_11_opens_the_import_mode_of_the_new_profile_page', async () => {
+		const user = userEvent.setup();
+		render(Profiles);
+		await user.click(await screen.findByRole('button', { name: 'Import' }));
+		expect(mocks.goto).toHaveBeenCalledWith('/(app)/profiles/new?import=1');
+	});
+
 	it('names the plans that block the delete and disables the confirm button', async () => {
 		const user = userEvent.setup();
 		mocks.profileUsage.mockResolvedValue({

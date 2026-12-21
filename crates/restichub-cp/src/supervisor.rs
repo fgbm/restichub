@@ -7,16 +7,17 @@
 //! drop the web server and every agent stream for one broken loop.
 
 use std::any::Any;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::task::JoinHandle;
-use tokio::time::Interval;
+use tokio::time::{Instant, Interval};
 
 const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+const MIN_PASS_TIMEOUT: Duration = Duration::from_secs(60);
 const STABLE_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy)]
@@ -63,9 +64,36 @@ enum Exit {
     Failed(String),
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct Pass {
+    last: Arc<Mutex<Instant>>,
+    limit: Duration,
+}
+
+impl Pass {
+    fn new(interval: Duration) -> Self {
+        Self {
+            last: Arc::new(Mutex::new(Instant::now())),
+            limit: interval.saturating_mul(5).max(MIN_PASS_TIMEOUT),
+        }
+    }
+
+    pub(crate) fn completed(&self) {
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    }
+
+    fn age(&self) -> Duration {
+        self.last
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .elapsed()
+    }
+}
+
 #[derive(Debug)]
 struct Inner {
     policy: Policy,
+    passes: Mutex<BTreeMap<&'static str, Pass>>,
     failing: Mutex<BTreeSet<&'static str>>,
 }
 
@@ -97,6 +125,7 @@ impl Supervisor {
         Self {
             inner: Arc::new(Inner {
                 policy,
+                passes: Mutex::new(BTreeMap::new()),
                 failing: Mutex::new(BTreeSet::new()),
             }),
         }
@@ -137,14 +166,55 @@ impl Supervisor {
         })
     }
 
-    /// The names of the tasks that stopped and have not yet run for a stable period.
+    pub(crate) fn spawn_periodic<F, Fut>(
+        &self,
+        name: &'static str,
+        interval: Duration,
+        mut make: F,
+    ) -> JoinHandle<()>
+    where
+        F: FnMut(Start, Pass) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let pass = Pass::new(interval);
+        self.inner
+            .passes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(name, pass.clone());
+        self.spawn_loop(name, move |start| make(start, pass.clone()))
+    }
+
+    pub(crate) fn pass_ages(&self) -> Vec<(&'static str, Duration)> {
+        self.inner
+            .passes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(&name, pass)| (name, pass.age()))
+            .collect()
+    }
+
+    /// Includes a task that still runs but no longer completes its passes.
     pub fn failing(&self) -> Vec<&'static str> {
-        let tasks = self
+        let mut tasks = self
             .inner
             .failing
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        tasks.iter().copied().collect()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for (&name, pass) in self
+            .inner
+            .passes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+        {
+            if pass.age() > pass.limit {
+                tasks.insert(name);
+            }
+        }
+        tasks.into_iter().collect()
     }
 
     fn supervise<F, Fut>(&self, name: &'static str, make: F) -> JoinHandle<()>
@@ -230,6 +300,25 @@ mod tests {
         max_backoff: Duration::from_secs(4),
         stable_after: Duration::from_secs(10),
     };
+
+    #[tokio::test(start_paused = true)]
+    async fn ac_nfr_11_a_stalled_pass_fails_until_the_next_completion() {
+        let supervisor = Supervisor::default();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let handle = supervisor.spawn_periodic("test", Duration::from_secs(30), move |_, pass| {
+            tx.send(pass).expect("send the pass");
+            std::future::pending()
+        });
+        let pass = rx.recv().await.expect("get the pass");
+        tokio::time::advance(Duration::from_secs(150)).await;
+        assert!(supervisor.failing().is_empty());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(supervisor.failing(), ["test"]);
+        assert_eq!(supervisor.pass_ages(), [("test", Duration::from_secs(151))]);
+        pass.completed();
+        assert!(supervisor.failing().is_empty());
+        handle.abort();
+    }
 
     fn counter() -> Arc<AtomicUsize> {
         Arc::new(AtomicUsize::new(0))

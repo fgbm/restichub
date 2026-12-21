@@ -2,22 +2,24 @@
 //!
 //! A hard kill of restic, or the loss of an agent in the middle of a job, can leave a repository
 //! lock behind. The control plane marks the job (`stale_lock_since`). Once the mark is at least
-//! [`STALE_LOCK_WAIT`] old and no job waits or runs on the repository, the control plane enqueues an
-//! `unlock` job. The step never removes locks of a running operation: `unlock_all` stays an Admin
-//! action with a confirmation.
+//! [`STALE_LOCK_WAIT`] old and no exclusive job is active on the repository, the control plane
+//! enqueues an `unlock` job. Queued backups do not hold it back: the unlock is an exclusive job, so
+//! the dispatcher starts it before them, after the running jobs of the repository ended. The mark
+//! stays until an unlock succeeds; after a failed or expired unlock the next one waits for
+//! [`STALE_LOCK_WAIT`] again. The step never removes locks of a running operation: `unlock_all`
+//! stays an Admin action with a confirmation.
 
 use restichub_db::audit::{AuditAction, AuditEvent, diff};
 use restichub_db::jobs::{self as job_repo, NewJob};
 use restichub_db::queue as queue_repo;
 use restichub_db::{
-    AgentId, AgentStatus, DbError, JobId, JobKind, JobStatus, TenantId, TenantTx,
-    agents as agents_repo, repositories as repo,
+    AgentId, AgentStatus, DbError, JobId, JobKind, TenantId, TenantTx, agents as agents_repo,
+    repositories as repo,
 };
 use restichub_proto::agent::v1::{StepResult, StepStatus, step_result};
 use serde_json::json;
 use time::OffsetDateTime;
 
-use crate::job_data::WriteOutcome;
 use crate::server::AppState;
 
 /// How long the control plane waits after it loses an agent that held a lock (FR-SC-06).
@@ -51,6 +53,8 @@ pub const TIMEOUT_GRACE: time::Duration = time::Duration::minutes(10);
 
 /// How long an unlock job stays valid in the queue.
 const UNLOCK_JOB_LIFETIME: time::Duration = time::Duration::hours(24);
+
+const UNLOCK_SAVEPOINT: &str = "stale_unlock";
 
 /// Runs one recovery pass for a tenant.
 pub async fn recover_tenant(
@@ -93,13 +97,29 @@ pub async fn recover_tenant(
         };
         // A success of a kind that takes the exclusive lock of restic, or that removes the locks,
         // proves that no lock blocks the repository. A backup runs next to the orphaned lock
-        // (FR-SC-04).
-        if queue_repo::has_success_since(&mut tx, stale.repository_id, stale.stale_since).await? {
+        // (FR-SC-04). An unlock counts only when it started after the lock had time to go stale:
+        // restic keeps the lock of another host for the same wait (FR-SC-06).
+        if queue_repo::has_success_since(
+            &mut tx,
+            stale.repository_id,
+            stale.stale_since,
+            stale.stale_since + STALE_LOCK_WAIT,
+        )
+        .await?
+        {
             queue_repo::clear_stale_locks(&mut tx, stale.repository_id).await?;
             continue;
         }
-        // An operation may still run on the repository. The mark stays and the next pass tries again.
-        if queue_repo::has_any_active_for_repository(&mut tx, stale.repository_id).await? {
+        // Waiting and running shared jobs do not stop the unlock: the dispatcher starts it as soon
+        // as the running ones end, and sends it before the queued ones. An exclusive job on the
+        // repository stops it (one active exclusive job for each repository, FR-SC-04); the mark
+        // stays and the next pass tries again.
+        if queue_repo::has_active_exclusive_for_repository(&mut tx, stale.repository_id).await? {
+            continue;
+        }
+        // The mark outlives the unlock until an unlock succeeds. A failed or expired unlock gets
+        // a new one after the wait, not at every pass.
+        if queue_repo::has_unlock_ended_since(&mut tx, stale.repository_id, cutoff).await? {
             continue;
         }
         let preferred = repository.maintenance_agent_id.unwrap_or(stale.agent_id);
@@ -119,7 +139,11 @@ pub async fn recover_tenant(
             continue;
         };
         let job_id = JobId::new();
-        job_repo::create(
+        // The maintenance scheduler checks and inserts without the row lock of the repository. Its
+        // exclusive job may win the race for the unique index; this repository waits for the next
+        // pass and the other repositories of the tenant keep their unlock.
+        tx.savepoint(UNLOCK_SAVEPOINT).await?;
+        let created = job_repo::create(
             &mut tx,
             &NewJob {
                 id: job_id,
@@ -133,8 +157,15 @@ pub async fn recover_tenant(
                 created_by: None,
             },
         )
-        .await?;
-        queue_repo::clear_stale_locks(&mut tx, stale.repository_id).await?;
+        .await;
+        match created {
+            Ok(_) => tx.release_savepoint(UNLOCK_SAVEPOINT).await?,
+            Err(error) if error.is_unique_violation() => {
+                tx.rollback_to_savepoint(UNLOCK_SAVEPOINT).await?;
+                continue;
+            }
+            Err(error) => return Err(error),
+        }
 
         let mut event = AuditEvent::new(AuditAction::JobRun, "job");
         event.object_id = Some(job_id.as_uuid());
@@ -187,55 +218,37 @@ pub async fn fail_unlisted_running(
     }
 }
 
-/// Records what a `StepResult` says about the repository lock of a job (FR-AG-10, FR-SC-05).
-///
-/// The retry status (restic exit code 11) marks the job, because the job result of a stopped job
-/// has the status `failed` and carries no step status. A hard kill marks a possible stale lock.
-/// Only a job that is `sent` or `running` takes a mark. The identity comes from the certificate,
-/// never from the message (FR-PR-08), so a message for a job of another agent changes no row.
-pub async fn handle_step_result(
-    state: &AppState,
-    tenant: TenantId,
-    agent: AgentId,
-    result: &StepResult,
-) -> WriteOutcome {
-    let lock_held = result.status == StepStatus::Retry as i32;
-    let empty_forget = selected_nothing(result);
-    if !result.possible_stale_lock && !lock_held && !empty_forget {
-        return WriteOutcome::Ignored;
+#[derive(Default)]
+pub(crate) struct StepMarks {
+    lock_reported: bool,
+    stale_lock: bool,
+    empty_forget: bool,
+}
+
+impl StepMarks {
+    pub(crate) fn include(&mut self, result: &StepResult) {
+        self.lock_reported |= result.status == StepStatus::Retry as i32;
+        self.stale_lock |= result.possible_stale_lock;
+        self.empty_forget |= selected_nothing(result);
     }
-    let Some(job_id) = crate::jobs::parse_job_id_value(&result.job_id) else {
-        return WriteOutcome::Ignored;
-    };
-    let now = state.auth().clock.now();
-    let outcome = async {
-        let mut tx = state.db().begin_tenant(tenant).await?;
-        let Some(job) = job_repo::get_for_update(&mut tx, job_id).await? else {
-            return Ok(false);
-        };
-        let mut marked = false;
-        if job.agent_id == agent && matches!(job.status, JobStatus::Sent | JobStatus::Running) {
-            if lock_held {
-                marked |= queue_repo::note_lock_reported(&mut tx, job_id).await?;
-            }
-            if result.possible_stale_lock {
-                marked |= queue_repo::note_stale_lock(&mut tx, job_id, now).await?;
-            }
-            if empty_forget {
-                marked |= queue_repo::note_empty_forget(&mut tx, job_id).await?;
-            }
+
+    pub(crate) async fn store(
+        self,
+        tx: &mut TenantTx<'_>,
+        job_id: JobId,
+        now: OffsetDateTime,
+    ) -> Result<bool, DbError> {
+        let mut stored = false;
+        if self.lock_reported {
+            stored |= queue_repo::note_lock_reported(tx, job_id).await?;
         }
-        tx.commit().await?;
-        Ok::<_, DbError>(marked)
-    }
-    .await;
-    match outcome {
-        Ok(true) => WriteOutcome::Stored,
-        Ok(false) => WriteOutcome::Ignored,
-        Err(error) => {
-            tracing::warn!(job = %job_id, %error, "the step result could not mark the job");
-            WriteOutcome::Transient
+        if self.stale_lock {
+            stored |= queue_repo::note_stale_lock(tx, job_id, now).await?;
         }
+        if self.empty_forget {
+            stored |= queue_repo::note_empty_forget(tx, job_id).await?;
+        }
+        Ok(stored)
     }
 }
 

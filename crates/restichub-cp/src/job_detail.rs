@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use restichub_db::job_logs;
 use restichub_db::job_steps::{self, JobProgress, JobStep, StepOutput};
 use restichub_db::jobs as job_repo;
@@ -18,9 +18,11 @@ use restichub_db::{
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::jobs::{JobView, format_time, parse_job_id};
+use crate::list_query::ApiQuery;
 use crate::log_store::{DatabaseLogStore, LogStore};
 use crate::server::AppState;
 use crate::validation::Reason;
@@ -233,18 +235,21 @@ pub struct LimitsView {
 pub async fn get_job(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<JobDetailView>, ApiError> {
     context.authorize(Operation::JobsRead)?;
     let job_id = parse_job_id(&id)?;
     let now = state.auth().clock.now();
+    // Every reader of the job must agree on its end, so the expiry is written before the read.
+    let persisted = crate::job_expiry::end_overdue(&state, context.tenant_id, job_id, now).await;
     let found = context
         .tenant_tx(&state, async |tx| {
-            // An overdue job moves to `expired` on read, so a poll sees a terminal status.
-            job_repo::mark_expired(tx, job_id, now).await?;
-            let Some(detail) = restichub_db::queue::get_detail(tx, job_id).await? else {
+            let Some(mut detail) = restichub_db::queue::get_detail(tx, job_id).await? else {
                 return Ok(None);
             };
+            if !persisted {
+                job_repo::project_expiry(&mut detail.job, now);
+            }
             let steps = job_steps::list(tx, job_id).await?;
             let planned = job_steps::list_planned_described(tx, job_id).await?;
             let progress = job_steps::get_progress(tx, job_id).await?;
@@ -383,8 +388,8 @@ pub struct LogPageView {
 pub async fn get_job_logs(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
-    Query(query): Query<LogQuery>,
+    ApiPath(id): ApiPath<String>,
+    ApiQuery(query): ApiQuery<LogQuery>,
 ) -> Result<Json<LogPageView>, ApiError> {
     context.authorize(Operation::JobsRead)?;
     let job_id = parse_job_id(&id)?;

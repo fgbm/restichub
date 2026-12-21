@@ -80,7 +80,7 @@ describe('the channel settings', () => {
 		expect(screen.getByText('ops@example.com')).toBeInTheDocument();
 	});
 
-	it('fr_ui_01 shows the result of the last delivery attempt', async () => {
+	it('fr_ui_01 marks only a channel whose last delivery failed', async () => {
 		const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 		mocks.listChannels.mockResolvedValue(
 			list([
@@ -94,12 +94,16 @@ describe('the channel settings', () => {
 				channel({ id: 'ch_3', name: 'quiet' })
 			])
 		);
-		render(Channels);
+		const { container } = render(Channels);
 
 		await screen.findByText('quiet');
-		expect(screen.getByText('delivered 2 h ago')).toBeInTheDocument();
-		expect(screen.getByText('delivery failed 3 h ago')).toBeInTheDocument();
-		expect(screen.getAllByText(/^deliver/)).toHaveLength(2);
+		// A delivery that worked is the usual state (ui-principles 2.2, 2.7).
+		const pills = [...container.querySelectorAll('.status')];
+		expect(pills.map((pill) => pill.textContent?.trim())).toEqual(['Delivery failed']);
+		const failed = pills[0].closest('li') as HTMLElement;
+		expect(failed).toHaveTextContent('ops-hook');
+		expect(failed.querySelector('.item__meta .item__field')).toHaveTextContent('failed 3 h ago');
+		expect(screen.queryByText(/delivered/)).toBeNull();
 	});
 
 	it('warns when the installation has no SMTP server', async () => {

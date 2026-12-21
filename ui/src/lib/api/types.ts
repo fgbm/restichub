@@ -15,6 +15,10 @@ export type TenancyMode = components['schemas']['TenancyMode'];
 
 export type Instance = components['schemas']['InstanceResponse'];
 
+export type About = components['schemas']['AboutResponse'];
+
+export type AboutEnvironment = About['environment'];
+
 /**
  * The roles that a new user or API token may hold.
  *
@@ -105,7 +109,7 @@ export interface AgentQuery {
 	facets?: boolean;
 }
 
-export type RenameAgentRequest = components['schemas']['RenameAgentRequest'];
+export type EditAgentRequest = components['schemas']['EditAgentRequest'];
 
 export type ReplaceAgentResponse = components['schemas']['ReplaceAgentResponse'];
 
@@ -372,6 +376,15 @@ export type UpdateProfileRequest = components['schemas']['UpdateProfileRequest']
 /** A warning that the save-time compile reported (FR-PF-05). */
 export type ProfileWarning = components['schemas']['ProfileWarning'];
 
+/** The new profile that a profile import gives, before it is saved. */
+export type ProfileImportDraft = components['schemas']['ProfileImportDraft'];
+
+/** The result of a profile import check. The server stores nothing. */
+export type ProfileImportResponse = components['schemas']['ProfileImportResponse'];
+
+/** A plan that the saved profile no longer compiles for (FR-SC-11). */
+export type PlanWarning = components['schemas']['PlanWarning'];
+
 /** The result of a profile create or update: the profile and the save-time warnings. */
 export type ProfileResponse = components['schemas']['ProfileResponse'];
 
@@ -478,6 +491,11 @@ export type AlertListResponse = components['schemas']['AlertListResponse'];
 export type AlertRule = components['schemas']['AlertRuleView'];
 
 export type UpdateAlertRulesRequest = components['schemas']['UpdateAlertRulesRequest'];
+
+/** How the hosts of the organization are installed (FR-IN-11). */
+export type HostInstallation = components['schemas']['HostInstallation'];
+
+export type ResticSource = components['schemas']['ResticSource'];
 
 export interface AlertQuery {
 	status?: 'open' | 'resolved' | 'all';
