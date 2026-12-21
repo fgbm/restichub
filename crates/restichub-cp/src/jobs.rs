@@ -2,13 +2,13 @@
 //! FR-RP-08, ADR-0003).
 //!
 //! An Admin initializes a repository or tests its access from the web API. The control plane builds
-//! one job, validates it ([`ValidatedJob`], FR-PR-10), signs it with the current job signing key
+//! one job, validates it (`ValidatedJob`, FR-PR-10), signs it with the current job signing key
 //! (FR-PR-03, ADR-0030) and sends it to the agent over the open stream (FR-PR-05). The agent
 //! receives the repository password and the backend credentials inside the signed bytes only
 //! (ADR-0003).
 //!
 //! The row in the `jobs` table holds no secret. The dispatcher reads each secret with
-//! [`SecretReader`], which writes the `secret_delivered` audit record in the same transaction
+//! `SecretReader`, which writes the `secret_delivered` audit record in the same transaction
 //! (AC-RP-03). The transaction commits before the control plane sends the value to the agent.
 //!
 //! An on-demand job holds no queue slot: an offline agent gives HTTP 409 `agent_offline` at once.

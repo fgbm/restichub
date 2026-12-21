@@ -14,7 +14,7 @@
 //! comes from the certificate, never from the stored columns. A swapped or replaced blob refuses
 //! the start (T19).
 //!
-//! The service keeps one [`Issuer`] for the current issuing CA in memory, so each issue reuses it
+//! The service keeps one `Issuer` for the current issuing CA in memory, so each issue reuses it
 //! instead of rebuilding the key. The root key is unwrapped on demand, only for a rotation.
 //!
 //! The issuing CA rotates with an overlap: [`CaService::rotate_issuing_ca`] signs a new issuing CA
