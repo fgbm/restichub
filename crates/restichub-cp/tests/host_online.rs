@@ -230,7 +230,7 @@ async fn fr_id_08_a_failed_open_write_is_retried_on_the_next_tick() {
     .await
     .expect("cannot install the failing trigger");
 
-    let agent = env.connect_agent("retried-host").await;
+    let mut agent = env.connect_agent("retried-host").await;
     let id = agent.id;
     eventually(|| async {
         sqlx::query_scalar::<_, bool>("SELECT is_called FROM stream_write_failures")
@@ -243,6 +243,7 @@ async fn fr_id_08_a_failed_open_write_is_retried_on_the_next_tick() {
         !online(&env, id).await,
         "the failed write shows no open stream"
     );
+    agent.wait_until_served().await;
 
     sqlx::raw_sql("DROP TRIGGER fail_stream_write ON agents")
         .execute(env.db.owner_pool())
