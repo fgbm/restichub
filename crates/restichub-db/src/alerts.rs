@@ -13,6 +13,7 @@ use crate::DbError;
 use crate::agent_search::search_pattern;
 use crate::channels::{self, Channel};
 use crate::enums::JobKind;
+use crate::enums::closed_set;
 use crate::ids::{AgentId, AlertId, ChannelId, DeliveryId, JobId, PlanId, RepositoryId};
 use crate::job_search::{COUNT_LIMIT, CappedCount};
 use crate::tx::TenantTx;
@@ -28,108 +29,52 @@ const OPEN_PAGE: i64 = 1000;
 /// failed with the error `queue_full`, so the outbox stays bounded (ADR-0036).
 pub const MAX_PENDING_DELIVERIES: i64 = 1000;
 
-/// Tells why the control plane raised an alert.
-// The string value of each variant is stored: do not change a string.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum AlertKind {
-    /// No successful backup of a plan within its recovery point objective.
-    RpoViolated,
-    /// A plan, repository or agent whose newest finished job failed.
-    JobFailed,
-    /// The latest finished job of a subject is in the dead letter state.
-    JobDeadLetter,
-    /// The latest finished job of a subject succeeded with warnings.
-    JobWarnings,
-    /// An agent was not seen for longer than the threshold.
-    AgentOffline,
-    /// A job waits on a stale repository lock for longer than the threshold.
-    StaleLock,
+closed_set! {
+    /// Tells why the control plane raised an alert.
+    #[derive(Hash)]
+    pub enum AlertKind {
+        /// No successful backup of a plan within its recovery point objective.
+        RpoViolated = "rpo_violated",
+        /// A plan, repository or agent whose newest finished job failed.
+        JobFailed = "job_failed",
+        /// The latest finished job of a subject is in the dead letter state.
+        JobDeadLetter = "job_dead_letter",
+        /// The latest finished job of a subject succeeded with warnings.
+        JobWarnings = "job_warnings",
+        /// An agent was not seen for longer than the threshold.
+        AgentOffline = "agent_offline",
+        /// A job waits on a stale repository lock for longer than the threshold.
+        StaleLock = "stale_lock",
+    }
 }
 
 impl AlertKind {
-    pub const ALL: [AlertKind; 6] = [
-        Self::RpoViolated,
-        Self::JobFailed,
-        Self::JobDeadLetter,
-        Self::JobWarnings,
-        Self::AgentOffline,
-        Self::StaleLock,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::RpoViolated => "rpo_violated",
-            Self::JobFailed => "job_failed",
-            Self::JobDeadLetter => "job_dead_letter",
-            Self::JobWarnings => "job_warnings",
-            Self::AgentOffline => "agent_offline",
-            Self::StaleLock => "stale_lock",
-        }
-    }
-
-    /// `None` on an unknown string.
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
-    }
-
     /// True for the kinds that carry a threshold in minutes.
     pub fn has_threshold(self) -> bool {
         matches!(self, Self::AgentOffline | Self::StaleLock)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum AlertStatus {
-    Open,
-    Resolved,
-}
-
-impl AlertStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Open => "open",
-            Self::Resolved => "resolved",
-        }
+closed_set! {
+    pub enum AlertStatus {
+        Open = "open",
+        Resolved = "resolved",
     }
 }
 
-/// What a delivery tells the receiver.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum DeliveryEvent {
-    Opened,
-    Resolved,
-}
-
-impl DeliveryEvent {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Opened => "opened",
-            Self::Resolved => "resolved",
-        }
+closed_set! {
+    /// What a delivery tells the receiver.
+    pub enum DeliveryEvent {
+        Opened = "opened",
+        Resolved = "resolved",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum DeliveryStatus {
-    Pending,
-    Sent,
-    Failed,
-}
-
-impl DeliveryStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Sent => "sent",
-            Self::Failed => "failed",
-        }
+closed_set! {
+    pub enum DeliveryStatus {
+        Pending = "pending",
+        Sent = "sent",
+        Failed = "failed",
     }
 }
 

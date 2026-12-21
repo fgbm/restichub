@@ -1,29 +1,16 @@
 //! How the hosts of an organization are installed (FR-IN-11, ADR-0057).
 
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-
 use crate::DbError;
+use crate::enums::closed_set;
 use crate::tx::TenantTx;
 
-/// Where the install commands of the organization tell a host to get restic.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type,
-)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum ResticSource {
-    #[default]
-    Github,
-    ControlPlane,
-}
-
-impl ResticSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Github => "github",
-            Self::ControlPlane => "control_plane",
-        }
+closed_set! {
+    /// Where the install commands of the organization tell a host to get restic.
+    #[derive(Default)]
+    pub enum ResticSource {
+        #[default]
+        Github = "github",
+        ControlPlane = "control_plane",
     }
 }
 
