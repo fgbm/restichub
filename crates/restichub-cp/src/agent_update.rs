@@ -45,14 +45,15 @@ pub(crate) fn status(agent: &agents::Agent, now: OffsetDateTime) -> Option<Updat
 #[utoipa::path(
     post,
     path = "/api/v1/agents/{id}/update",
+    tags = ["hosts"],
     security(("cookie" = []), ("bearer" = [])),
     params(("id" = String, Path, description = "The identifier of the agent.")),
     request_body = UpdateAgentRequest,
     responses(
         (status = 202, description = "The control plane sent the update request."),
         crate::error::ProtectedResponses,
-        (status = 404, description = "The agent is not found.", body = crate::error::ProblemBody),
-        (status = 409, description = "The agent cannot start this update.", body = crate::error::ProblemBody)
+        (status = 404, description = "The agent is not found.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
+        (status = 409, description = "The agent cannot start this update.", body = crate::error::ProblemBody, content_type = "application/problem+json")
     )
 )]
 pub async fn update_agent(

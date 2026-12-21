@@ -18,7 +18,7 @@ use crate::environment::{self, EnvironmentView};
 use crate::error::{ApiError, cause_chain};
 use crate::server::AppState;
 
-/// The wire protocol version that the control plane speaks (FR-PR-09).
+/// The wire protocol version that the control plane speaks.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ProtocolView {
     pub major: u32,
@@ -29,7 +29,7 @@ pub struct ProtocolView {
 ///
 /// The accepted range follows the N-1 rule: the same major version and the minor versions N-1 and N
 /// work. A newer minor version works too, because the control plane ignores the fields that it does
-/// not know (FR-PR-09).
+/// not know.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AgentProtocolView {
     /// The major version of an agent that the control plane accepts.
@@ -53,7 +53,7 @@ pub struct AboutResponse {
     /// row, and while the control plane cannot query the database.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schema_level: Option<i64>,
-    /// Goes to every role (ADR-0055).
+    // Every role reads it (ADR-0055).
     pub environment: EnvironmentView,
 }
 
@@ -72,10 +72,11 @@ fn split_build_version(value: &str) -> (String, bool, String) {
 #[utoipa::path(
     get,
     path = "/api/v1/about",
+    tags = ["system"],
     security(("cookie" = []), ("bearer" = [])),
     responses(
         (status = 200, description = "The version, the protocol versions and the environment of the control plane.", body = AboutResponse),
-        (status = 401, description = "The request is not authenticated.", body = crate::error::ProblemBody)
+        (status = 401, description = "The request is not authenticated.", body = crate::error::ProblemBody, content_type = "application/problem+json")
     )
 )]
 pub async fn about(

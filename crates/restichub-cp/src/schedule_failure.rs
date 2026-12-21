@@ -79,13 +79,15 @@ impl From<ScheduleError> for ScheduleFailureReason {
     }
 }
 
-/// The failure state of a plan or a maintenance schedule in the API (FR-SC-12).
+/// The failure state of a plan or a maintenance schedule in the API.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ScheduleFailureView {
     pub reason: ScheduleFailureReason,
-    /// The time of the first failed pass of this failure, in RFC 3339.
+    /// The time of the first failed pass of this failure.
+    #[schema(format = DateTime)]
     pub since: String,
-    /// The time of the next try, in RFC 3339. Null when only an edit of the schedule helps.
+    /// The time of the next try. Null when only an edit of the schedule helps.
+    #[schema(format = DateTime)]
     pub retry_after: Option<String>,
 }
 

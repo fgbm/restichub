@@ -24,6 +24,7 @@ pub struct HostInstallation {
 #[utoipa::path(
     get,
     path = "/api/v1/host-installation",
+    tags = ["hosts"],
     security(("cookie" = []), ("bearer" = [])),
     responses(
         (status = 200, description = "The settings.", body = HostInstallation),
@@ -45,11 +46,12 @@ pub async fn get_host_installation(
 #[utoipa::path(
     put,
     path = "/api/v1/host-installation",
+    tags = ["hosts"],
     security(("cookie" = []), ("bearer" = [])),
     request_body = HostInstallation,
     responses(
         (status = 200, description = "The settings after the change.", body = HostInstallation),
-        (status = 400, description = "A field is not valid.", body = crate::error::ProblemBody),
+        (status = 400, description = "A field is not valid.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
         crate::error::ProtectedResponses,
     )
 )]

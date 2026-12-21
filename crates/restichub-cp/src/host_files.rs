@@ -256,13 +256,14 @@ fn content_type(name: &str) -> &'static str {
 #[utoipa::path(
     get,
     path = "/download/{file}",
+    tags = ["hosts"],
     summary = "An agent package or an install script for a host.",
     params(("file" = String, Path, description = "The name of the file.")),
     responses(
         (status = 200, description = "The file.", content_type = "application/octet-stream"),
-        (status = 404, description = "No such file.", body = crate::error::ProblemBody),
-        (status = 429, description = "Too many downloads from this address.", body = crate::error::ProblemBody),
-        (status = 503, description = "Too many downloads.", body = crate::error::ProblemBody),
+        (status = 404, description = "No such file.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
+        (status = 429, description = "Too many downloads from this address.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
+        (status = 503, description = "Too many downloads.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
     )
 )]
 pub async fn download(
@@ -276,13 +277,14 @@ pub async fn download(
 #[utoipa::path(
     get,
     path = "/download/restic/{file}",
+    tags = ["hosts"],
     summary = "A file of the signed restic release.",
     params(("file" = String, Path, description = "The name of the file.")),
     responses(
         (status = 200, description = "The file.", content_type = "application/octet-stream"),
-        (status = 404, description = "No such file.", body = crate::error::ProblemBody),
-        (status = 429, description = "Too many downloads from this address.", body = crate::error::ProblemBody),
-        (status = 503, description = "Too many downloads.", body = crate::error::ProblemBody),
+        (status = 404, description = "No such file.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
+        (status = 429, description = "Too many downloads from this address.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
+        (status = 503, description = "Too many downloads.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
     )
 )]
 pub async fn download_restic(

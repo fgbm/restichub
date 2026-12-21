@@ -83,15 +83,16 @@ impl From<ValidatedProfile> for ProfileImportDraft {
 #[utoipa::path(
     post,
     path = "/api/v1/profiles/import/validate",
+    tags = ["profiles"],
     summary = "Checks a YAML document for a new profile.",
     description = "Returns a draft without a database write or a job. Only an Admin can import scripts. The profile uses the fields of a new profile. It cannot contain template identifiers, secret references or hooks.",
     security(("cookie" = []), ("bearer" = [])),
     request_body = ProfileImportRequest,
     responses(
         (status = 200, description = "The draft and its warnings.", body = ProfileImportResponse),
-        (status = 400, description = "The document or a field is not valid.", body = crate::error::ProblemBody),
+        (status = 400, description = "The document or a field is not valid.", body = crate::error::ProblemBody, content_type = "application/problem+json"),
         crate::error::ProtectedResponses,
-        (status = 413, description = "The request exceeds 3 MiB.", body = crate::error::ProblemBody)
+        (status = 413, description = "The request exceeds 3 MiB.", body = crate::error::ProblemBody, content_type = "application/problem+json")
     )
 )]
 pub async fn validate_profile_import(
