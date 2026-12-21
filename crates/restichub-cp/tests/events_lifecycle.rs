@@ -357,9 +357,12 @@ async fn ac_ui_02_an_unknown_job_makes_no_event() {
         },
     )
     .await;
-    state
-        .events()
-        .job_status(tenant, JobId::new(), restichub_db::JobStatus::Running);
+    state.events().job_status(
+        tenant,
+        JobId::new(),
+        agent,
+        restichub_db::JobStatus::Running,
+    );
     let seen = read_until(&mut body, "event: job.status").await;
     assert!(!seen.contains("job.progress"));
     assert!(!seen.contains(&unknown.to_string()));

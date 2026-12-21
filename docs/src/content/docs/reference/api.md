@@ -130,7 +130,7 @@ The stream shows only the events of your organization. Each event needs a read r
 |---|---|
 | `resync` | The first event of each stream. Read the data again. |
 | `job.progress` | A step of a job made progress, or a step ended. |
-| `job.status` | A job changed its status. The field `status` holds the new status. |
+| `job.status` | A job changed its status. The field `status` holds the new status, and the field `agent_id` names the host. |
 | `job.log` | The log of a job got new lines. |
 | `host.online`, `host.offline` | A host connected or left. The field `agent_id` names the host. |
 | `alert.changed` | An alert opened or resolved. |

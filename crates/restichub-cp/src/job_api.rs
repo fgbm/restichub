@@ -347,6 +347,7 @@ pub async fn cancel_job(
     state.events().job_status(
         context.tenant_id,
         job_id,
+        job.agent_id,
         if status == StatusCode::OK {
             JobStatus::Failed
         } else {
@@ -460,7 +461,7 @@ pub async fn run_plan(
     state.wake_dispatcher();
     state
         .events()
-        .job_status(context.tenant_id, job_id, JobStatus::Queued);
+        .job_status(context.tenant_id, job_id, plan.agent_id, JobStatus::Queued);
     let Some(detail) = detail else {
         return Err(ApiError::internal("the job is not found after the create"));
     };
@@ -561,7 +562,7 @@ pub async fn unlock_all_repository(
     state.wake_dispatcher();
     state
         .events()
-        .job_status(context.tenant_id, job_id, JobStatus::Queued);
+        .job_status(context.tenant_id, job_id, agent_id, JobStatus::Queued);
     let Some(detail) = detail else {
         return Err(ApiError::internal("the job is not found after the create"));
     };

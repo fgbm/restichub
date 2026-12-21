@@ -176,18 +176,22 @@ impl EventBus {
     }
 
     pub fn job_progress(&self, tenant: TenantId, job: JobId) {
-        self.publish(tenant, EventKind::JobProgress, job_payload(job, None));
+        self.publish(tenant, EventKind::JobProgress, job_payload(job));
     }
 
     pub fn job_log(&self, tenant: TenantId, job: JobId) {
-        self.publish(tenant, EventKind::JobLog, job_payload(job, None));
+        self.publish(tenant, EventKind::JobLog, job_payload(job));
     }
 
-    pub fn job_status(&self, tenant: TenantId, job: JobId, status: JobStatus) {
+    pub fn job_status(&self, tenant: TenantId, job: JobId, agent: AgentId, status: JobStatus) {
         self.publish(
             tenant,
             EventKind::JobStatus,
-            job_payload(job, Some(status.as_str())),
+            Payload {
+                job_id: Some(job.to_string()),
+                agent_id: Some(agent.to_string()),
+                status: Some(status.as_str()),
+            },
         );
     }
 
@@ -274,11 +278,11 @@ impl Default for EventBus {
     }
 }
 
-fn job_payload(job: JobId, status: Option<&'static str>) -> Payload {
+fn job_payload(job: JobId) -> Payload {
     Payload {
         job_id: Some(job.to_string()),
         agent_id: None,
-        status,
+        status: None,
     }
 }
 
