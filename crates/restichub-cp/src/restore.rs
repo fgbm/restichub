@@ -39,12 +39,12 @@ use crate::browse::{
 };
 use crate::context::{Operation, RequestContext};
 use crate::error::{ApiError, map_write_error};
-use crate::jobs::{JobView, ensure_agent_active, format_time, parse_job_id, resolve_agent};
+use crate::jobs::{JobView, ensure_agent_active, resolve_agent};
 use crate::json::ApiJson;
 use crate::list_query::ApiQuery;
-use crate::repositories::parse_repository_id;
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::{format_time, parse_id, parse_optional_id, parse_time};
 
 /// How long a browse job waits in the queue before it expires. A person waits for it.
 const BROWSE_LIFETIME: time::Duration = time::Duration::minutes(2);
@@ -208,18 +208,6 @@ pub struct RestoreBody {
     /// `dry_run`.
     #[serde(default)]
     pub verify: bool,
-}
-
-fn parse_agent(value: Option<&str>) -> Result<Option<AgentId>, ApiError> {
-    match value.map(str::trim) {
-        None | Some("") => Ok(None),
-        Some(value) => uuid::Uuid::parse_str(value)
-            .map(AgentId::from_uuid)
-            .map(Some)
-            .map_err(|error| {
-                ApiError::invalid_field_cause("agent_id", Reason::InvalidFormat, error.to_string())
-            }),
-    }
 }
 
 /// Validates the values of one filter of a snapshot request. A tag follows the step validation.
@@ -536,12 +524,6 @@ fn require_ready_agent(state: &AppState, agent: AgentId, kind: JobKind) -> Resul
     Ok(())
 }
 
-fn rfc3339(value: &str, field: &'static str) -> Result<OffsetDateTime, ApiError> {
-    OffsetDateTime::parse(value, &Rfc3339).map_err(|error| {
-        ApiError::invalid_field_cause(field, Reason::InvalidFormat, error.to_string())
-    })
-}
-
 fn within(item: &SnapshotItem, from: Option<OffsetDateTime>, to: Option<OffsetDateTime>) -> bool {
     if from.is_none() && to.is_none() {
         return true;
@@ -667,8 +649,8 @@ pub async fn start_snapshots(
     ApiJson(body): ApiJson<SnapshotsQuery>,
 ) -> Result<(StatusCode, Json<SnapshotsView>), ApiError> {
     context.authorize(Operation::JobsWrite)?;
-    let repository_id = parse_repository_id(&id)?;
-    let agent = parse_agent(body.agent_id.as_deref())?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
+    let agent = parse_optional_id::<AgentId>("agent_id", body.agent_id.as_deref())?;
     let request = SnapshotsRequest {
         hosts: checked_list("hosts", &body.hosts, false)?,
         tags: checked_list("tags", &body.tags, true)?,
@@ -720,18 +702,14 @@ pub async fn get_snapshots(
     ApiQuery(params): ApiQuery<SnapshotsParams>,
 ) -> Result<Json<SnapshotsView>, ApiError> {
     context.authorize(Operation::JobsRead)?;
-    let repository_id = parse_repository_id(&id)?;
-    let from = params
-        .from
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
+    let from = parse_time("from", params.from.as_deref())?;
+    let to = parse_time("to", params.to.as_deref())?;
+    let job_id = params
+        .job
         .as_deref()
-        .map(|value| rfc3339(value, "from"))
+        .map(|job| parse_id::<JobId>("job", job))
         .transpose()?;
-    let to = params
-        .to
-        .as_deref()
-        .map(|value| rfc3339(value, "to"))
-        .transpose()?;
-    let job_id = params.job.as_deref().map(parse_job_id).transpose()?;
     let now = state.auth().clock.now();
     let persisted = match job_id {
         Some(job_id) => {
@@ -812,8 +790,8 @@ pub async fn start_ls(
     ApiJson(body): ApiJson<LsQueryRequest>,
 ) -> Result<(StatusCode, Json<LsView>), ApiError> {
     context.authorize(Operation::JobsWrite)?;
-    let repository_id = parse_repository_id(&id)?;
-    let agent = parse_agent(body.agent_id.as_deref())?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
+    let agent = parse_optional_id::<AgentId>("agent_id", body.agent_id.as_deref())?;
     let request = checked_ls(&body)?;
     let created = create_job(
         &state,
@@ -860,9 +838,13 @@ pub async fn get_ls(
     ApiQuery(params): ApiQuery<LsParams>,
 ) -> Result<Json<LsView>, ApiError> {
     context.authorize(Operation::JobsWrite)?;
-    let repository_id = parse_repository_id(&id)?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
     let now = state.auth().clock.now();
-    let job_id = params.job.as_deref().map(parse_job_id).transpose()?;
+    let job_id = params
+        .job
+        .as_deref()
+        .map(|job| parse_id::<JobId>("job", job))
+        .transpose()?;
     let persisted = match job_id {
         Some(job_id) => {
             Some(crate::job_expiry::end_overdue(&state, context.tenant_id, job_id, now).await)
@@ -919,8 +901,8 @@ pub async fn start_restore(
     ApiJson(body): ApiJson<RestoreBody>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::JobsWrite)?;
-    let repository_id = parse_repository_id(&id)?;
-    let agent = parse_agent(body.agent_id.as_deref())?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
+    let agent = parse_optional_id::<AgentId>("agent_id", body.agent_id.as_deref())?;
     let request = checked_restore(&body)?;
     let created = create_job(
         &state,
@@ -1026,8 +1008,8 @@ mod tests {
             total_files: None,
             total_bytes: None,
         };
-        let from = rfc3339("2026-01-02T00:00:00Z", "from").ok();
-        let to = rfc3339("2026-01-03T00:00:00Z", "to").ok();
+        let from = parse_time("from", Some("2026-01-02T00:00:00Z")).expect("the time parses");
+        let to = parse_time("to", Some("2026-01-03T00:00:00Z")).expect("the time parses");
         assert!(within(&item(Some("2026-01-02T12:00:00Z")), from, to));
         assert!(!within(&item(Some("2026-01-01T12:00:00Z")), from, to));
         assert!(!within(&item(Some("2026-01-04T12:00:00Z")), from, to));

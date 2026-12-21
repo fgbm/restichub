@@ -17,7 +17,6 @@ use restichub_db::{ChannelId, DeliveryId};
 use restichub_secrets::SecretString;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use crate::alerts::deliver::send_message;
@@ -30,6 +29,7 @@ use crate::error::{ApiError, map_write_error};
 use crate::json::ApiJson;
 use crate::server::AppState;
 use crate::validation::{self, Reason};
+use crate::values::{format_time, parse_id};
 
 /// The largest number of recipients of an email channel.
 const MAX_RECIPIENTS: usize = 20;
@@ -183,7 +183,7 @@ pub async fn get_channel(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<ChannelView>, ApiError> {
     context.authorize(Operation::ChannelsRead)?;
-    let channel_id = parse_channel_id(&id)?;
+    let channel_id = parse_id::<ChannelId>("id", &id)?;
     let channel = context
         .tenant_tx(&state, async |tx| Ok(repo::get(tx, channel_id).await?))
         .await?;
@@ -323,7 +323,7 @@ pub async fn update_channel(
     ApiJson(body): ApiJson<UpdateChannelRequest>,
 ) -> Result<Json<ChannelResponse>, ApiError> {
     context.authorize(Operation::ChannelsWrite)?;
-    let channel_id = parse_channel_id(&id)?;
+    let channel_id = parse_id::<ChannelId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     let Some(current) = repo::get_for_update(&mut tx, channel_id).await? else {
         return Err(ApiError::not_found());
@@ -455,7 +455,7 @@ pub async fn delete_channel(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::ChannelsWrite)?;
-    let channel_id = parse_channel_id(&id)?;
+    let channel_id = parse_id::<ChannelId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     let Some(current) = repo::get_for_update(&mut tx, channel_id).await? else {
         return Err(ApiError::not_found());
@@ -507,7 +507,7 @@ pub async fn test_channel(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<TestResponse>, ApiError> {
     context.authorize(Operation::ChannelsWrite)?;
-    let channel_id = parse_channel_id(&id)?;
+    let channel_id = parse_id::<ChannelId>("id", &id)?;
     check_test_limit(&state, &context)?;
     let _slot = state
         .auth()
@@ -672,17 +672,4 @@ fn audit_value(
         "recipients": recipients,
         "url_origin": url_origin,
     })
-}
-
-fn parse_channel_id(value: &str) -> Result<ChannelId, ApiError> {
-    uuid::Uuid::parse_str(value.trim())
-        .map(ChannelId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    use time::format_description::well_known::Rfc3339;
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }

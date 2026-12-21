@@ -33,6 +33,7 @@ use crate::parameters::{
 use crate::secrets::actor_user;
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::parse_id;
 
 /// One value of a parameter on a host.
 #[derive(Debug, Serialize, ToSchema)]
@@ -102,7 +103,7 @@ pub async fn get_parameters(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<HostParametersResponse>, ApiError> {
     context.authorize(Operation::AgentsRead)?;
-    let agent_id = parse_agent_id(&id)?;
+    let agent_id = parse_id::<AgentId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     if agents_repo::get(&mut tx, agent_id).await?.is_none() {
         return Err(ApiError::not_found());
@@ -146,7 +147,7 @@ pub async fn replace_parameters(
     ApiJson(body): ApiJson<ReplaceParametersRequest>,
 ) -> Result<Json<HostParametersResponse>, ApiError> {
     context.authorize(Operation::AgentParametersWrite)?;
-    let agent_id = parse_agent_id(&id)?;
+    let agent_id = parse_id::<AgentId>("id", &id)?;
     let values = validate_values("parameters", body.parameters)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     // The advisory lock serializes this change with every write that can change what the plans of
@@ -403,12 +404,4 @@ fn check_kinds(
         }
     }
     Ok(())
-}
-
-fn parse_agent_id(value: &str) -> Result<AgentId, ApiError> {
-    uuid::Uuid::parse_str(value)
-        .map(AgentId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
 }

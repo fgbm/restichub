@@ -13,12 +13,12 @@ use restichub_db::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::schedule::ScheduleError;
+use crate::values::format_time;
 
 /// The pause after the first failed pass. It doubles for each following failure.
 const RETRY_BASE: Duration = Duration::seconds(5);
@@ -99,10 +99,6 @@ impl ScheduleFailureView {
             retry_after: failure.retry_after.map(format_time),
         }
     }
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }
 
 /// The time at which the claim takes a row again after failed pass number `attempts`.

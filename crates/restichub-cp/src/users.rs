@@ -18,16 +18,15 @@ use restichub_db::{
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext, allowed_role, ensure_target_not_above_actor};
 use crate::error::{ApiError, ErrorCode};
-use crate::jobs::format_time;
 use crate::json::ApiJson;
 use crate::password;
 use crate::server::AppState;
 use crate::validation;
+use crate::values::{format_time, parse_id};
 use crate::views::UserView;
 
 /// The advisory lock that serializes a change of the administrator set of a tenant. The platform
@@ -196,7 +195,7 @@ pub async fn get_user(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<UserView>, ApiError> {
     context.authorize(Operation::UsersRead)?;
-    let user_id = parse_uuid(&id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
     let (member, sign_ins) = context
         .tenant_tx(&state, async |tx| {
             let member = users::get_member(tx, user_id).await?;
@@ -239,7 +238,7 @@ pub async fn update_user(
     ApiJson(body): ApiJson<UpdateUserRequest>,
 ) -> Result<Json<UserView>, ApiError> {
     context.authorize(Operation::UsersWrite)?;
-    let user_id = parse_uuid(&id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
     let new_role = match body.role {
         Some(role) => {
             allowed_role(&context, role)?;
@@ -347,7 +346,7 @@ pub async fn delete_user(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::UsersWrite)?;
-    let user_id = parse_uuid(&id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     tx.lock(ADMIN_LOCK).await?;
     let Some(member) = users::get_member(&mut tx, user_id).await? else {
@@ -408,7 +407,7 @@ pub async fn reset_password(
     ApiJson(body): ApiJson<ResetPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::UsersWrite)?;
-    let user_id = parse_uuid(&id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
     // A reset of the own account skips the current password check of the self change.
     if context.actor == Actor::User(user_id) {
         return Err(ApiError::forbidden());
@@ -497,16 +496,4 @@ fn check_create_user_limit(state: &AppState, context: &RequestContext) -> Result
         return Err(ApiError::rate_limited(wait.as_secs().max(1)));
     }
     Ok(())
-}
-
-fn parse_uuid(value: &str) -> Result<UserId, ApiError> {
-    Uuid::parse_str(value)
-        .map(UserId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause(
-                "id",
-                validation::Reason::InvalidFormat,
-                error.to_string(),
-            )
-        })
 }

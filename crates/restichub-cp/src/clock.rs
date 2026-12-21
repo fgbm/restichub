@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use prost_types::Timestamp;
 use time::OffsetDateTime;
 
 pub trait Clock: Send + Sync {
@@ -58,5 +59,12 @@ impl Clock for ManualClock {
         let nanos = self.nanos.load(Ordering::SeqCst);
         OffsetDateTime::from_unix_timestamp_nanos(i128::from(nanos))
             .unwrap_or(OffsetDateTime::UNIX_EPOCH)
+    }
+}
+
+pub fn timestamp(value: OffsetDateTime) -> Timestamp {
+    Timestamp {
+        seconds: value.unix_timestamp(),
+        nanos: value.nanosecond() as i32,
     }
 }

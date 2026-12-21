@@ -20,7 +20,6 @@ use restichub_db::{JobTemplateId, ScriptTemplateId};
 use restichub_proto::validate::{MAX_SCRIPT_BODY_BYTES, has_forbidden, is_script_env_name};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use super::{
@@ -34,6 +33,7 @@ use crate::json::ApiJson;
 use crate::profiles::HookPhase;
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::{format_time, parse_id};
 
 /// The most parameters that a script template declares.
 const MAX_PARAMETERS: usize = 32;
@@ -199,16 +199,7 @@ fn parse_ref(value: &str) -> Result<TemplateRef, ApiError> {
     if let Some(name) = value.strip_prefix("builtin:") {
         return Ok(TemplateRef::Builtin(name.to_owned()));
     }
-    uuid::Uuid::parse_str(value)
-        .map(TemplateRef::Stored)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    use time::format_description::well_known::Rfc3339;
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
+    parse_id("id", value).map(TemplateRef::Stored)
 }
 
 fn script_view(row: &ScriptTemplate) -> Result<ScriptTemplateView, ApiError> {

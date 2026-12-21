@@ -14,19 +14,17 @@ use restichub_db::audit::{AuditAction, diff};
 use restichub_db::enrollment_tokens as repo;
 use restichub_db::{AgentId, EnrollmentTokenId};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
-use crate::list_query::ApiQuery;
+use crate::list_query::{ApiQuery, encode_cursor, parse_cursor};
 use crate::server::AppState;
 use crate::token;
 use crate::validation::{self, Reason};
+use crate::values::{format_time, parse_id};
 
 /// Shortest accepted time to live.
 const MIN_TTL_SECONDS: i64 = 60;
@@ -237,14 +235,8 @@ pub async fn list_enrollment_tokens(
     context.authorize(Operation::EnrollmentTokensRead)?;
     let page = repo::EnrollmentTokenPage {
         limit: query.limit.unwrap_or(repo::DEFAULT_PAGE_LIMIT),
-        after: query
-            .cursor
-            .as_deref()
-            .map(decode_cursor)
-            .transpose()
-            .map_err(|cause| {
-                ApiError::invalid_field_cause("cursor", Reason::InvalidFormat, cause)
-            })?,
+        after: parse_cursor(query.cursor.as_deref())?
+            .map(|(created_at, id)| repo::EnrollmentTokenCursor { created_at, id }),
         pending_at: query
             .pending
             .unwrap_or(false)
@@ -254,12 +246,10 @@ pub async fn list_enrollment_tokens(
         .tenant_tx(&state, async |tx| Ok(repo::list(tx, &page).await?))
         .await?;
     let next_cursor = if result.has_more {
-        result.tokens.last().map(|entry| {
-            encode_cursor(repo::EnrollmentTokenCursor {
-                created_at: entry.created_at,
-                id: entry.id,
-            })
-        })
+        result
+            .tokens
+            .last()
+            .map(|entry| encode_cursor(entry.created_at, entry.id))
     } else {
         None
     };
@@ -293,7 +283,7 @@ pub async fn get_enrollment_token(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<EnrollmentTokenView>, ApiError> {
     context.authorize(Operation::EnrollmentTokensRead)?;
-    let token_id = parse_token_id(&id)?;
+    let token_id = parse_id::<EnrollmentTokenId>("id", &id)?;
     let entry = context
         .tenant_tx(&state, async |tx| Ok(repo::get(tx, token_id).await?))
         .await?
@@ -326,7 +316,7 @@ pub async fn revoke_enrollment_token(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::EnrollmentTokensWrite)?;
-    let token_id = parse_token_id(&id)?;
+    let token_id = parse_id::<EnrollmentTokenId>("id", &id)?;
     let actor = context.actor_user(&state).await?;
     let now = state.auth().clock.now();
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
@@ -380,39 +370,4 @@ fn validate_ttl_up_to(input: Option<i64>, max: i64) -> Result<i64, ApiError> {
         Some(ttl) if (MIN_TTL_SECONDS..=max).contains(&ttl) => Ok(ttl),
         Some(_) => Err(ApiError::invalid_field("ttl_seconds", Reason::Unknown)),
     }
-}
-
-fn parse_token_id(value: &str) -> Result<EnrollmentTokenId, ApiError> {
-    Uuid::parse_str(value)
-        .map(EnrollmentTokenId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
-}
-
-fn encode_cursor(cursor: repo::EnrollmentTokenCursor) -> String {
-    format!("{};{}", cursor.created_at.unix_timestamp_nanos(), cursor.id)
-}
-
-fn decode_cursor(value: &str) -> Result<repo::EnrollmentTokenCursor, String> {
-    let (time, id) = value
-        .split_once(';')
-        .ok_or_else(|| "the cursor holds no `;`".to_owned())?;
-    let nanos: i128 = time
-        .parse()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    let created_at =
-        OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|error| error.to_string())?;
-    if !(1970..=9999).contains(&created_at.year()) {
-        return Err("the time of the cursor is outside the supported range".to_owned());
-    }
-    let id = id.parse().map_err(|error: uuid::Error| error.to_string())?;
-    Ok(repo::EnrollmentTokenCursor {
-        created_at,
-        id: EnrollmentTokenId::from_uuid(id),
-    })
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }

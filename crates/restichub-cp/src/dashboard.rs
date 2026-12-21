@@ -25,6 +25,7 @@ use crate::alerts_api::{AlertView, views};
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::server::AppState;
+use crate::values::format_time;
 
 /// The open stream counts only within this time after `last_seen_at`: an instance that crashed
 /// cannot clear the streams it held. The agent streams flush `last_seen_at` every 30 seconds, so
@@ -401,11 +402,6 @@ pub async fn dashboard(
             items: views(&state, newest),
         },
     }))
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    use time::format_description::well_known::Rfc3339;
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }
 
 #[cfg(test)]

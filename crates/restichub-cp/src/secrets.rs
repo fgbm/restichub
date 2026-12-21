@@ -29,7 +29,6 @@ use restichub_secrets::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
@@ -38,6 +37,7 @@ use crate::json::ApiJson;
 use crate::server::AppState;
 use crate::validation;
 use crate::validation::Reason;
+use crate::values::parse_id;
 use crate::views::{SecretDetailView, SecretView};
 
 /// Write-only: the API never returns the value.
@@ -263,7 +263,7 @@ pub async fn get_secret(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<SecretDetailView>, ApiError> {
     context.authorize(Operation::SecretsRead)?;
-    let secret_id = parse_secret_id(&id)?;
+    let secret_id = parse_id::<SecretId>("id", &id)?;
     let metadata = context
         .tenant_tx(&state, async |tx| Ok(repo::get(tx, secret_id).await?))
         .await?;
@@ -295,7 +295,7 @@ pub async fn replace_secret_value(
     ApiJson(body): ApiJson<ReplaceSecretRequest>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::SecretsWrite)?;
-    let secret_id = parse_secret_id(&id)?;
+    let secret_id = parse_id::<SecretId>("id", &id)?;
     validation::validate_secret_value("value", body.value.expose_secret())?;
 
     let plaintext = body.value;
@@ -358,7 +358,7 @@ pub async fn delete_secret(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::SecretsWrite)?;
-    let secret_id = parse_secret_id(&id)?;
+    let secret_id = parse_id::<SecretId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     let metadata = repo::get_for_update(&mut tx, secret_id).await?;
     let Some(metadata) = metadata else {
@@ -445,12 +445,4 @@ pub(crate) fn actor_user(actor: &Actor) -> Option<UserId> {
         Actor::User(id) => Some(*id),
         _ => None,
     }
-}
-
-fn parse_secret_id(value: &str) -> Result<SecretId, ApiError> {
-    Uuid::parse_str(value)
-        .map(SecretId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
 }

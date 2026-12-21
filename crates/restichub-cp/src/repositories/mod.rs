@@ -36,6 +36,7 @@ use crate::secrets::{actor_user, create_bound_secret};
 use crate::server::AppState;
 use crate::validation;
 use crate::validation::Reason;
+use crate::values::{parse_id, parse_optional_id};
 
 pub use settings::{
     BackendSettings, CheckResult, CreateRepositoryRequest, CredentialsView, LastCheckView,
@@ -43,11 +44,11 @@ pub use settings::{
 };
 use settings::{
     bind_new_credentials, created_diff, current_diff, ensure_agent, ensure_path_fits_host,
-    parse_optional_agent_id, replace_credentials, repository_location, updated_diff,
-    validate_backend, validate_credentials, validate_secret_value, validated_from_row,
+    replace_credentials, repository_location, updated_diff, validate_backend, validate_credentials,
+    validate_secret_value, validated_from_row,
 };
 
-pub(crate) use settings::{parse_repository_id, stored_location};
+pub(crate) use settings::stored_location;
 
 /// Lists the repositories of the tenant.
 #[utoipa::path(
@@ -105,7 +106,7 @@ pub async fn get_repository(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<RepositoryView>, ApiError> {
     context.authorize(Operation::RepositoriesRead)?;
-    let repository_id = parse_repository_id(&id)?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
     let read = context
         .tenant_tx(&state, async |tx| {
             let repository = repo::get(tx, repository_id).await?;
@@ -156,7 +157,8 @@ pub async fn create_repository(
     validate_secret_value("password", &password)?;
     let credentials =
         validate_credentials(&backend.kind, s3_access_key, s3_secret_key, rest_password)?;
-    let maintenance_agent_id = parse_optional_agent_id(maintenance_agent_id.as_deref())?;
+    let maintenance_agent_id =
+        parse_optional_id("maintenance_agent_id", maintenance_agent_id.as_deref())?;
     if backend.kind == BackendKind::Local && maintenance_agent_id.is_none() {
         return Err(ApiError::invalid_field(
             "maintenance_agent_id",
@@ -263,7 +265,7 @@ pub async fn update_repository(
     ApiJson(body): ApiJson<UpdateRepositoryRequest>,
 ) -> Result<Json<RepositoryView>, ApiError> {
     context.authorize(Operation::RepositoriesWrite)?;
-    let repository_id = parse_repository_id(&id)?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
     let UpdateRepositoryRequest {
         name,
         backend,
@@ -311,7 +313,7 @@ pub async fn update_repository(
     };
     let new_location = repository_location(&backend)?;
     let agent_set = match maintenance_agent_id {
-        Some(value) => Some(parse_optional_agent_id(Some(&value))?),
+        Some(value) => Some(parse_optional_id("maintenance_agent_id", Some(&value))?),
         None => None,
     };
     let agent = match agent_set {
@@ -458,7 +460,7 @@ pub async fn repository_usage(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<delete_check::UsageView>, ApiError> {
     context.authorize(Operation::RepositoriesRead)?;
-    let repository_id = parse_repository_id(&id)?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     if repo::get(&mut tx, repository_id).await?.is_none() {
         return Err(ApiError::not_found());
@@ -488,7 +490,7 @@ pub async fn delete_repository(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::RepositoriesWrite)?;
-    let repository_id = parse_repository_id(&id)?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     let Some(current) = repo::get_for_update(&mut tx, repository_id).await? else {
         return Err(ApiError::not_found());

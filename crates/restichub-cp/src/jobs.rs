@@ -50,11 +50,11 @@ use restichub_proto::agent::v1::{
 use restichub_secrets::{KekProvider, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::api_path::ApiPath;
+use crate::clock::timestamp;
 use crate::context::{Operation, RequestContext};
 use crate::delivery::{DeliveryError, SecretReader};
 use crate::error::{ApiError, map_write_error};
@@ -66,6 +66,7 @@ use crate::refusal_audit::{self, MessageRefusal};
 use crate::repositories::stored_location;
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::{format_time, parse_id, parse_optional_id};
 
 /// How long an on-demand job stays valid after the control plane issues it (ADR-0020).
 const JOB_LIFETIME: time::Duration = time::Duration::minutes(30);
@@ -217,8 +218,8 @@ pub async fn init_repository(
     ApiJson(body): ApiJson<JobActionRequest>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::RepositoriesWrite)?;
-    let repository_id = crate::repositories::parse_repository_id(&id)?;
-    let agent_id = parse_optional_agent_id(body.agent_id.as_deref())?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
+    let agent_id = parse_optional_id::<AgentId>("agent_id", body.agent_id.as_deref())?;
     let job =
         create_repository_job(&state, &context, repository_id, agent_id, JobKind::Init).await?;
     Ok((StatusCode::ACCEPTED, Json(job)))
@@ -252,8 +253,8 @@ pub async fn test_access_repository(
     ApiJson(body): ApiJson<JobActionRequest>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::RepositoriesWrite)?;
-    let repository_id = crate::repositories::parse_repository_id(&id)?;
-    let agent_id = parse_optional_agent_id(body.agent_id.as_deref())?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
+    let agent_id = parse_optional_id::<AgentId>("agent_id", body.agent_id.as_deref())?;
     let job = create_repository_job(
         &state,
         &context,
@@ -418,7 +419,7 @@ async fn create_repository_job(
 /// The identity comes from the certificate, never from the message (FR-PR-08), so a message for
 /// another agent changes no row.
 pub async fn handle_job_ack(state: &AppState, tenant: TenantId, agent: AgentId, ack: &JobAck) {
-    let Some(job_id) = parse_job_id_value(&ack.job_id) else {
+    let Ok(job_id) = ack.job_id.parse::<JobId>() else {
         return;
     };
     let now = state.auth().clock.now();
@@ -501,7 +502,7 @@ pub async fn handle_job_rejected(
     agent: AgentId,
     rejected: &JobRejected,
 ) {
-    let Some(job_id) = parse_job_id_value(&rejected.job_id) else {
+    let Ok(job_id) = rejected.job_id.parse::<JobId>() else {
         // The agent names no job when it cannot trust the signature, so this is the trace of a
         // forged or damaged job (T3).
         tracing::warn!(
@@ -710,7 +711,7 @@ pub async fn handle_job_result(
     agent: AgentId,
     result: &JobResult,
 ) -> WriteOutcome {
-    let Some(job_id) = parse_job_id_value(&result.job_id) else {
+    let Ok(job_id) = result.job_id.parse::<JobId>() else {
         return WriteOutcome::Ignored;
     };
     let now = state.auth().clock.now();
@@ -1158,44 +1159,6 @@ fn outcome_of(result: &JobResult, kind: JobKind) -> Option<JobOutcome> {
         result_message,
         result_params: None,
     })
-}
-
-/// An absent value uses the maintenance agent; an anonymous identifier is not useful.
-fn parse_optional_agent_id(value: Option<&str>) -> Result<Option<AgentId>, ApiError> {
-    match value.map(str::trim) {
-        None | Some("") => Ok(None),
-        Some(value) => Uuid::parse_str(value)
-            .map(AgentId::from_uuid)
-            .map(Some)
-            .map_err(|error| {
-                ApiError::invalid_field_cause("agent_id", Reason::InvalidFormat, error.to_string())
-            }),
-    }
-}
-
-pub(crate) fn parse_job_id(value: &str) -> Result<JobId, ApiError> {
-    Uuid::parse_str(value)
-        .map(JobId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
-}
-
-/// Parses a job identifier from a stream message. `None` on a malformed value.
-pub(crate) fn parse_job_id_value(value: &str) -> Option<JobId> {
-    Uuid::parse_str(value).ok().map(JobId::from_uuid)
-}
-
-pub(crate) fn timestamp(time: OffsetDateTime) -> prost_types::Timestamp {
-    prost_types::Timestamp {
-        seconds: time.unix_timestamp(),
-        nanos: time.nanosecond() as i32,
-    }
-}
-
-pub(crate) fn format_time(value: OffsetDateTime) -> String {
-    use time::format_description::well_known::Rfc3339;
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }
 
 #[cfg(test)]

@@ -19,7 +19,6 @@ use restichub_db::{
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
@@ -29,6 +28,7 @@ use crate::password;
 use crate::server::AppState;
 use crate::users::ADMIN_LOCK;
 use crate::validation;
+use crate::values::parse_id;
 use crate::views::{PlatformMembershipView, PlatformUserView};
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -168,7 +168,7 @@ pub async fn create_account(
     // them, whatever the role of the caller in its current organization (ADR-0029).
     let mut requested: Vec<(TenantId, Role)> = Vec::with_capacity(body.memberships.len());
     for input in &body.memberships {
-        let tenant_id = parse_tenant_id(&input.tenant_id)?;
+        let tenant_id = parse_id::<TenantId>("tenant_id", &input.tenant_id)?;
         if input.role == Role::PlatformAdmin {
             return Err(ApiError::forbidden());
         }
@@ -304,8 +304,8 @@ pub async fn add_membership(
     ApiJson(body): ApiJson<AddMembershipRequest>,
 ) -> Result<(StatusCode, Json<MembershipView>), ApiError> {
     context.authorize(Operation::PlatformUsersWrite)?;
-    let user_id = parse_uuid(&id)?;
-    let tenant_id = parse_tenant_id(&body.tenant_id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
+    let tenant_id = parse_id::<TenantId>("tenant_id", &body.tenant_id)?;
     // The platform right is enough to grant any organization role (ADR-0029).
     if body.role == Role::PlatformAdmin {
         return Err(ApiError::forbidden());
@@ -394,8 +394,8 @@ pub async fn set_membership_role(
     ApiJson(body): ApiJson<SetRoleRequest>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::PlatformUsersWrite)?;
-    let user_id = parse_uuid(&id)?;
-    let tenant_id = parse_tenant_id(&tenant_id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
+    let tenant_id = parse_id::<TenantId>("tenant_id", &tenant_id)?;
     // The platform right is enough to change any organization role (ADR-0029).
     if body.role == Role::PlatformAdmin {
         return Err(ApiError::forbidden());
@@ -456,8 +456,8 @@ pub async fn remove_membership(
     ApiPath((id, tenant_id)): ApiPath<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::PlatformUsersWrite)?;
-    let user_id = parse_uuid(&id)?;
-    let tenant_id = parse_tenant_id(&tenant_id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
+    let tenant_id = parse_id::<TenantId>("tenant_id", &tenant_id)?;
     // The caller cannot remove its own membership in the organization of its session (ADR-0025).
     if context.actor == Actor::User(user_id) && tenant_id == context.tenant_id {
         return Err(ApiError::conflict());
@@ -517,7 +517,7 @@ pub async fn update_account(
     ApiJson(body): ApiJson<UpdateAccountRequest>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::PlatformUsersWrite)?;
-    let user_id = parse_uuid(&id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
     if body.disabled.is_none()
         && body.email.is_none()
         && body.platform_admin.is_none()
@@ -624,28 +624,4 @@ pub async fn update_account(
     restichub_db::audit::insert(&mut tx, &event).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-pub(crate) fn parse_uuid(value: &str) -> Result<UserId, ApiError> {
-    Uuid::parse_str(value)
-        .map(UserId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause(
-                "id",
-                validation::Reason::InvalidFormat,
-                error.to_string(),
-            )
-        })
-}
-
-fn parse_tenant_id(value: &str) -> Result<TenantId, ApiError> {
-    Uuid::parse_str(value)
-        .map(TenantId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause(
-                "tenant_id",
-                validation::Reason::InvalidFormat,
-                error.to_string(),
-            )
-        })
 }

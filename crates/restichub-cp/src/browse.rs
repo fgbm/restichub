@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use crate::job_data::{clean, time_of};
-use crate::jobs::format_time;
+use crate::values::format_time;
 
 /// The most snapshots in one stored list. The agent sends at most as many (FR-RS-01).
 const MAX_SNAPSHOTS: usize = 2_000;

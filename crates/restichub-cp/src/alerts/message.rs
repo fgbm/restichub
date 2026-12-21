@@ -1,11 +1,11 @@
 //! The message that a channel sends: the typed webhook payload and the text of an email
 //! (FR-MN-03, AC-MN-02, ADR-0036).
 
+use crate::values::format_time;
 use restichub_db::alerts::{Alert, AlertKind, AlertParams, DeliveryEvent};
 use restichub_db::{DeliveryId, TenantId};
 use serde::Serialize;
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use super::text::{self, Language};
 
@@ -107,17 +107,13 @@ pub struct Message {
     pub language: Language,
 }
 
-fn rfc3339(time: OffsetDateTime) -> String {
-    time.format(&Rfc3339).unwrap_or_default()
-}
-
 impl Message {
     pub fn payload(&self) -> Payload {
         Payload {
             schema_version: SCHEMA_VERSION,
             id: self.delivery_id.to_string(),
             event: self.event,
-            sent_at: rfc3339(self.sent_at),
+            sent_at: format_time(self.sent_at),
             tenant: Reference {
                 id: self.tenant_id.to_string(),
                 name: scrub(&self.tenant_name, 120),
@@ -126,8 +122,8 @@ impl Message {
                 id: alert.id.to_string(),
                 kind: alert.kind,
                 status: alert.status.as_str(),
-                opened_at: rfc3339(alert.opened_at),
-                resolved_at: alert.resolved_at.map(rfc3339),
+                opened_at: format_time(alert.opened_at),
+                resolved_at: alert.resolved_at.map(format_time),
                 agent: alert
                     .agent_id
                     .zip(alert.agent_hostname.as_ref())
@@ -224,9 +220,13 @@ impl Message {
         if let Some(error) = error_body_in(self.language, alert) {
             lines.push(format!("{}: {error}", labels.error));
         }
-        lines.push(format!("{}: {}", labels.opened, rfc3339(alert.opened_at)));
+        lines.push(format!(
+            "{}: {}",
+            labels.opened,
+            format_time(alert.opened_at)
+        ));
         if let Some(resolved) = alert.resolved_at {
-            lines.push(format!("{}: {}", labels.resolved, rfc3339(resolved)));
+            lines.push(format!("{}: {}", labels.resolved, format_time(resolved)));
         }
         if let Some(url) = link(self.public_origin.as_deref(), alert) {
             lines.push(format!("{}: {url}", labels.link));

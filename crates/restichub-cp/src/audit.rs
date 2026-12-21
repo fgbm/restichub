@@ -7,6 +7,8 @@
 //! `GET /api/v1/platform/audit` for the platform. No endpoint changes or removes an audit record
 //! (AC-AU-01).
 
+use std::str::FromStr;
+
 use axum::Json;
 use axum::extract::State;
 use restichub_db::ActorType;
@@ -15,16 +17,15 @@ use restichub_db::audit as repo;
 use restichub_db::audit::{Actor, AuditAction, AuditEvent, AuditFilter, AuditPage, AuditRecord};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
-use crate::list_query::{ApiQuery, check_window, parse_search};
+use crate::list_query::{ApiQuery, check_window, encode_cursor, parse_cursor, parse_search};
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::{format_time, parse_id, parse_time};
 
 const MAX_PAGE_LIMIT: i64 = repo::MAX_PAGE_LIMIT;
 
@@ -170,45 +171,32 @@ pub struct TenantAuditParams {
 impl AuditQuery {
     fn filter(&self) -> Result<AuditFilter, ApiError> {
         if self.actor_id.is_some() && self.actor_type.is_none() {
-            return Err(invalid_query("`actor_id` needs `actor_type`"));
+            return Err(invalid_query("actor_type", "`actor_id` needs `actor_type`"));
         }
         let action = match self.action.as_deref() {
             Some(value) => Some(
                 AuditAction::parse(value)
-                    .ok_or_else(|| invalid_query("the action is not known"))?,
+                    .ok_or_else(|| invalid_query("action", "the action is not known"))?,
             ),
             None => None,
         };
         let actor = self.actor()?;
         Ok(AuditFilter {
-            from: self
-                .from
-                .as_deref()
-                .map(parse_time)
-                .transpose()
-                .map_err(invalid_query)?,
-            to: self
-                .to
-                .as_deref()
-                .map(parse_time)
-                .transpose()
-                .map_err(invalid_query)?,
+            from: parse_time("from", self.from.as_deref())?,
+            to: parse_time("to", self.to.as_deref())?,
             action,
             actor,
             object_type: self.object_type.clone(),
             object_id: self
                 .object_id
                 .as_deref()
-                .map(parse_uuid)
-                .transpose()
-                .map_err(invalid_query)?,
+                .map(|id| parse_id("object_id", id))
+                .transpose()?,
             tenant_id: self
                 .tenant_id
                 .as_deref()
-                .map(parse_uuid)
-                .transpose()
-                .map_err(invalid_query)?
-                .map(restichub_db::TenantId::from_uuid),
+                .map(|id| parse_id("tenant_id", id))
+                .transpose()?,
             search: parse_search(self.q.as_deref())?,
         })
     }
@@ -218,22 +206,25 @@ impl AuditQuery {
             return Ok(None);
         };
         let actor = match ActorType::parse(actor_type)
-            .ok_or_else(|| invalid_query("the actor type is not known"))?
+            .ok_or_else(|| invalid_query("actor_type", "the actor type is not known"))?
         {
             ActorType::System => Actor::System,
-            ActorType::User => Actor::User(restichub_db::UserId::from_uuid(
-                self.actor_id().map_err(invalid_query)?,
-            )),
-            ActorType::ApiToken => Actor::ApiToken(restichub_db::ApiTokenId::from_uuid(
-                self.actor_id().map_err(invalid_query)?,
-            )),
-            ActorType::Agent => Actor::Agent(self.actor_id().map_err(invalid_query)?),
+            ActorType::User => Actor::User(self.actor_id()?),
+            ActorType::ApiToken => Actor::ApiToken(self.actor_id()?),
+            ActorType::Agent => Actor::Agent(self.actor_id()?),
         };
         Ok(Some(actor))
     }
 
-    fn actor_id(&self) -> Result<Uuid, String> {
-        parse_uuid(self.actor_id.as_deref().ok_or("`actor_id` is missing")?)
+    fn actor_id<T>(&self) -> Result<T, ApiError>
+    where
+        T: FromStr<Err = uuid::Error>,
+    {
+        let id = self
+            .actor_id
+            .as_deref()
+            .ok_or_else(|| invalid_query("actor_id", "`actor_id` is missing"))?;
+        parse_id("actor_id", id)
     }
 
     fn page(&self) -> Result<AuditPage, ApiError> {
@@ -241,12 +232,8 @@ impl AuditQuery {
             .limit
             .unwrap_or(repo::DEFAULT_PAGE_LIMIT)
             .clamp(1, MAX_PAGE_LIMIT);
-        let after = self
-            .cursor
-            .as_deref()
-            .map(decode_cursor)
-            .transpose()
-            .map_err(invalid_cursor)?;
+        let after = parse_cursor(self.cursor.as_deref())?
+            .map(|(occurred_at, id)| repo::AuditCursor { occurred_at, id });
         check_window(self.cursor.as_deref(), self.offset, true)?;
         Ok(AuditPage {
             limit,
@@ -256,48 +243,8 @@ impl AuditQuery {
     }
 }
 
-fn invalid_query(cause: impl Into<String>) -> ApiError {
-    ApiError::invalid_field_cause("query", Reason::InvalidFormat, cause)
-}
-
-fn invalid_cursor(cause: impl Into<String>) -> ApiError {
-    ApiError::invalid_field_cause("cursor", Reason::InvalidFormat, cause)
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
-}
-
-fn parse_time(value: &str) -> Result<OffsetDateTime, String> {
-    OffsetDateTime::parse(value, &Rfc3339).map_err(|error| error.to_string())
-}
-
-fn parse_uuid(value: &str) -> Result<Uuid, String> {
-    Uuid::parse_str(value).map_err(|error| error.to_string())
-}
-
-fn encode_cursor(cursor: repo::AuditCursor) -> String {
-    format!(
-        "{};{}",
-        cursor.occurred_at.unix_timestamp_nanos(),
-        cursor.id
-    )
-}
-
-fn decode_cursor(value: &str) -> Result<repo::AuditCursor, String> {
-    let (time, id) = value
-        .split_once(';')
-        .ok_or_else(|| "the cursor holds no `;`".to_owned())?;
-    let nanos: i128 = time
-        .parse()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    let occurred_at =
-        OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|error| error.to_string())?;
-    if !repo::is_supported_time(occurred_at) {
-        return Err("the time of the cursor is outside the supported range".to_owned());
-    }
-    let id = id.parse().map_err(|error: uuid::Error| error.to_string())?;
-    Ok(repo::AuditCursor { occurred_at, id })
+fn invalid_query(field: &str, cause: &str) -> ApiError {
+    ApiError::invalid_field_cause(field, Reason::InvalidFormat, cause)
 }
 
 /// Lists the audit records of one tenant.
@@ -358,12 +305,10 @@ pub async fn list_platform_audit(
 /// offset, so a client keeps one way to read the next page.
 fn response(result: repo::AuditPageResult, by_cursor: bool) -> AuditPageResponse {
     let next_cursor = if result.has_more && by_cursor {
-        result.records.last().map(|record| {
-            encode_cursor(repo::AuditCursor {
-                occurred_at: record.occurred_at,
-                id: record.id,
-            })
-        })
+        result
+            .records
+            .last()
+            .map(|record| encode_cursor(record.occurred_at, record.id))
     } else {
         None
     };
@@ -372,50 +317,5 @@ fn response(result: repo::AuditPageResult, by_cursor: bool) -> AuditPageResponse
         next_cursor,
         total: result.total,
         total_capped: result.total_capped,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use time::OffsetDateTime;
-    use time::format_description::well_known::Rfc3339;
-    use uuid::Uuid;
-
-    use super::{decode_cursor, format_time, parse_time};
-
-    fn time(value: &str) -> OffsetDateTime {
-        OffsetDateTime::parse(value, &Rfc3339).unwrap_or(OffsetDateTime::UNIX_EPOCH)
-    }
-
-    #[test]
-    fn occurred_at_round_trips_into_from() {
-        let value = time("2026-10-12T10:00:00Z");
-        let text = format_time(value);
-        assert_eq!(text, "2026-10-12T10:00:00Z");
-        assert_eq!(parse_time(&text), Ok(value));
-    }
-
-    #[test]
-    fn a_bad_cursor_is_refused() {
-        assert!(decode_cursor("nope").is_err());
-        assert!(decode_cursor("0;not-a-uuid").is_err());
-        let old = time("1900-01-01T00:00:00Z");
-        let cursor = format!("{};{}", old.unix_timestamp_nanos(), Uuid::nil());
-        assert!(decode_cursor(&cursor).is_err());
-        // A time after 9999 is refused too (the parse fails for the value or the range check).
-        let far = format!("{};{}", i128::MAX, Uuid::nil());
-        assert!(decode_cursor(&far).is_err());
-    }
-
-    #[test]
-    fn a_good_cursor_round_trips() {
-        let value = time("2026-10-12T10:00:00Z");
-        let id = Uuid::now_v7();
-        let cursor = format!("{};{}", value.unix_timestamp_nanos(), id);
-        let decoded = decode_cursor(&cursor);
-        assert_eq!(
-            decoded.map(|cursor| (cursor.occurred_at, cursor.id.as_uuid())),
-            Ok((value, id))
-        );
     }
 }

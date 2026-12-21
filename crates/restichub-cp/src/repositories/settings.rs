@@ -6,20 +6,18 @@
 use restichub_db::audit::REDACTED;
 use restichub_db::repositories::{Repository, RepositorySecrets, RepositorySettings};
 use restichub_db::repository_health::RepositoryHealth;
-use restichub_db::{
-    AgentId, BackendKind, JobStatus, RepositoryId, SecretId, agents as agents_repo,
-};
+use restichub_db::{AgentId, BackendKind, JobStatus, SecretId, agents as agents_repo};
 use restichub_secrets::{SecretPurpose, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::dashboard::LockState;
 use crate::error::ApiError;
 use crate::secrets::{create_bound_secret, replace_bound_secret};
 use crate::validation;
 use crate::validation::Reason;
+use crate::values::format_time;
 
 /// The type is internally tagged on `kind`. Each variant carries the typed settings of its backend
 /// only, so a client cannot send a setting of another backend.
@@ -609,23 +607,6 @@ pub(super) fn validate_secret_value(
     validation::validate_secret_value(field, value.expose_secret()).map_err(ApiError::from)
 }
 
-/// Anonymous secret values are not useful.
-pub(super) fn parse_optional_agent_id(value: Option<&str>) -> Result<Option<AgentId>, ApiError> {
-    match value.map(str::trim) {
-        None | Some("") => Ok(None),
-        Some(value) => Uuid::parse_str(value)
-            .map(AgentId::from_uuid)
-            .map(Some)
-            .map_err(|error| {
-                ApiError::invalid_field_cause(
-                    "maintenance_agent_id",
-                    Reason::InvalidFormat,
-                    error.to_string(),
-                )
-            }),
-    }
-}
-
 /// Refuses a maintenance agent that is not in the tenant (FR-RP-08).
 pub(super) async fn ensure_agent(
     tx: &mut restichub_db::TenantTx<'_>,
@@ -721,17 +702,4 @@ fn backend_value(backend: &ValidatedBackend) -> serde_json::Value {
         }
         BackendKind::Local => json!({"kind": "local", "path": backend.local_path}),
     }
-}
-
-pub(crate) fn parse_repository_id(value: &str) -> Result<RepositoryId, ApiError> {
-    Uuid::parse_str(value)
-        .map(RepositoryId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
-}
-
-fn format_time(value: time::OffsetDateTime) -> String {
-    use time::format_description::well_known::Rfc3339;
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }

@@ -14,14 +14,14 @@ use restichub_db::agents as repo;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::agents::{AgentView, decode_cursor, encode_cursor};
+use crate::agents::AgentView;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::list_query::{
-    ApiQuery, FacetValue, SortOrder, check_window, parse_list, parse_search, split_list,
+    ApiQuery, FacetValue, SortOrder, check_window, encode_cursor, parse_cursor, parse_list,
+    parse_search, split_list,
 };
 use crate::server::AppState;
-use crate::validation::Reason;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -151,10 +151,8 @@ pub async fn list_agents(
     let order = query.order.unwrap_or_default();
     let default_order = sort == AgentSort::Created && order.descending();
     check_window(query.cursor.as_deref(), query.offset, default_order)?;
-    let window = match query.cursor.as_deref() {
-        Some(cursor) => AgentWindow::After(decode_cursor(cursor).map_err(|cause| {
-            ApiError::invalid_field_cause("cursor", Reason::InvalidFormat, cause)
-        })?),
+    let window = match parse_cursor(query.cursor.as_deref())? {
+        Some((created_at, id)) => AgentWindow::After(repo::AgentCursor { created_at, id }),
         None => AgentWindow::Offset(query.offset.unwrap_or(0)),
     };
     let now = state.auth().clock.now();
@@ -181,12 +179,10 @@ pub async fn list_agents(
         .await?;
     let next_cursor = (result.has_more && default_order && query.offset.is_none())
         .then(|| {
-            result.agents.last().map(|agent| {
-                encode_cursor(repo::AgentCursor {
-                    created_at: agent.created_at,
-                    id: agent.id,
-                })
-            })
+            result
+                .agents
+                .last()
+                .map(|agent| encode_cursor(agent.created_at, agent.id))
         })
         .flatten();
     Ok(Json(AgentListResponse {

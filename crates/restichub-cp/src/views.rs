@@ -1,5 +1,6 @@
 //! Response schemas of the API (ADR-0009).
 
+use crate::values::format_time;
 use restichub_db::SecretUsageKind;
 use restichub_db::memberships::PlatformMembership;
 use restichub_db::secrets::{SecretMetadata, SecretUsage};
@@ -7,8 +8,6 @@ use restichub_db::tenants::TenantSummary;
 use restichub_db::users::PlatformAccount;
 use restichub_db::{AdminState, Role, TenantStatus};
 use serde::Serialize;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
 
 use restichub_db::{
@@ -174,10 +173,6 @@ pub struct PlatformUserRecordView {
     /// The last sign-in into any organization or the platform, or switch to an organization.
     #[schema(format = DateTime)]
     pub last_sign_in_at: Option<String>,
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }
 
 /// One object that references a secret.
