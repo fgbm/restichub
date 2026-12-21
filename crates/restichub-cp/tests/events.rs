@@ -79,9 +79,13 @@ async fn ac_ui_02_the_stream_sends_resync_first_and_disables_proxy_buffering() {
     assert!(first.contains("data: {}"));
 
     let job = JobId::new();
-    state.events().job_status(tenant, job, JobStatus::Running);
+    let agent = AgentId::new();
+    state
+        .events()
+        .job_status(tenant, job, agent, JobStatus::Running);
     let event = read_until(&mut body, "event: job.status").await;
     assert!(event.contains(&job.to_string()));
+    assert!(event.contains(&format!("\"agent_id\":\"{agent}\"")));
     assert!(event.contains("\"status\":\"running\""));
 }
 
