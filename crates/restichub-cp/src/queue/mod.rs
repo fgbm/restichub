@@ -713,7 +713,9 @@ async fn send(state: &AppState, tenant: TenantId, item: Outgoing) {
     // first send returns to the queue and the next pass builds it again; a redelivery keeps its
     // lease and the next lease expiry checks it again.
     if sent == JobSend::Sent {
-        state.events().job_status(tenant, item.id, JobStatus::Sent);
+        state
+            .events()
+            .job_status(tenant, item.id, item.agent, JobStatus::Sent);
     } else if !item.redelivery {
         revert(state, tenant, item.id).await;
     }

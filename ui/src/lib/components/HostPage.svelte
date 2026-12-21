@@ -137,7 +137,7 @@
 
 	$effect(() => {
 		if (agent?.update_status !== 'pending') return;
-		const timer = setInterval(() => reader.notify(), 5000);
+		const timer = setInterval(() => markStale('host'), 5000);
 		return () => clearInterval(timer);
 	});
 	// An Operator sets the text values; the role that the server needs decides the secret value
@@ -154,36 +154,43 @@
 		return t('table.error');
 	}
 
+	const recentJobs = () => service.listJobs({ agent_id: hostId, limit: RECENT_JOBS });
+	const alertsOfTenant = () => service.listAlerts({ status: 'open', limit: 200 });
+
+	function showAgent(next: Agent): void {
+		if (agent?.update_status === 'pending' && next.update_status === 'installed')
+			pushToast('success', t('hosts.update.installed'));
+		agent = next;
+	}
+
+	function showJobs(items: Job[]): void {
+		jobs = keepUnchanged(jobs, items, (job) => job.id, isTimed);
+	}
+
+	function showAlerts(items: AlertItem[]): void {
+		openAlerts = items.filter((item) => item.agent_id === hostId);
+	}
+
 	async function read(): Promise<void> {
 		const [agentResult, userList, jobPage, planList, alertPage, parameterResult, secretList] =
 			await Promise.allSettled([
 				service.getAgent(hostId),
 				// Only an Admin lists the users; the others see no name of the revoking user.
 				canWrite ? service.listUsers() : Promise.resolve([] as User[]),
-				service.listJobs({ agent_id: hostId, limit: RECENT_JOBS }),
+				recentJobs(),
 				service.listPlans(),
-				service.listAlerts({ status: 'open', limit: 200 }),
+				alertsOfTenant(),
 				service.getAgentParameters(hostId),
 				// The secret picker lists the credentials that a parameter may reference.
 				canSetText ? service.listSecrets() : Promise.resolve([] as Secret[])
 			]);
 		if (agentResult.status === 'rejected') throw agentResult.reason;
-		if (agent?.update_status === 'pending' && agentResult.value.update_status === 'installed')
-			pushToast('success', t('hosts.update.installed'));
-		agent = agentResult.value;
+		showAgent(agentResult.value);
 		users = userList.status === 'fulfilled' ? userList.value : [];
-		jobs = keepUnchanged(
-			jobs,
-			jobPage.status === 'fulfilled' ? jobPage.value.items : [],
-			(job) => job.id,
-			isTimed
-		);
+		showJobs(jobPage.status === 'fulfilled' ? jobPage.value.items : []);
 		plans =
 			planList.status === 'fulfilled' ? planList.value.filter((p) => p.agent_id === hostId) : [];
-		openAlerts =
-			alertPage.status === 'fulfilled'
-				? alertPage.value.items.filter((item) => item.agent_id === hostId)
-				: [];
+		showAlerts(alertPage.status === 'fulfilled' ? alertPage.value.items : []);
 		secrets = secretList.status === 'fulfilled' ? secretList.value : [];
 		if (parameterResult.status === 'fulfilled') applyParameters(parameterResult.value.parameters);
 	}
@@ -209,6 +216,28 @@
 		} catch {
 			// The next event reads again; the visible state stays.
 		}
+	}
+
+	// The parts of the page that an event made old. During the nightly backups the organization
+	// sends many events, so an event reads only the part that it can change.
+	type Part = 'page' | 'host' | 'jobs' | 'alerts';
+	let stale: Part[] = [];
+
+	function markStale(...parts: Part[]): void {
+		stale.push(...parts);
+		reader.notify();
+	}
+
+	async function refreshStale(): Promise<void> {
+		const parts = new Set(stale);
+		stale = [];
+		if (parts.has('page')) return refresh();
+		// A failed read keeps the visible part; the next event reads it again.
+		await Promise.allSettled([
+			parts.has('host') && service.getAgent(hostId).then(showAgent),
+			parts.has('jobs') && recentJobs().then((page) => showJobs(page.items)),
+			parts.has('alerts') && alertsOfTenant().then((page) => showAlerts(page.items))
+		]);
 	}
 
 	/* ------------------------------------------------------- parameter values */
@@ -351,18 +380,14 @@
 		if (id) document.getElementById(id)?.scrollIntoView({ block: 'start' });
 	}
 
-	const reader = eventReader(() => loading, refresh, 300);
+	const reader = eventReader(() => loading, refreshStale, 300);
 	onMount(() => {
 		const off = onEvent((event) => {
-			if (
-				event.type === 'resync' ||
-				event.type === 'host.online' ||
-				event.type === 'host.offline' ||
-				event.type === 'job.status' ||
-				event.type === 'alert.changed'
-			) {
-				reader.notify();
-			}
+			if (event.type === 'resync') markStale('page');
+			else if (event.type === 'alert.changed') markStale('alerts');
+			else if (event.agent_id !== hostId) return;
+			else if (event.type === 'job.status') markStale('host', 'jobs');
+			else if (event.type === 'host.online' || event.type === 'host.offline') markStale('host');
 		});
 		void load();
 		return off;

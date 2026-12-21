@@ -185,6 +185,37 @@ describe('the host page', () => {
 		expect(screen.queryByText('Online')).not.toBeInTheDocument();
 	});
 
+	it('fr_ui_02 an event reads only the part of the page that it can change', async () => {
+		mocks.getAgent.mockResolvedValue(agent());
+		render(HostPage, { hostId: 'a_01' });
+		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+		const reads = [
+			mocks.getAgent,
+			mocks.listJobs,
+			mocks.listAlerts,
+			mocks.listPlans,
+			mocks.listUsers,
+			mocks.listSecrets,
+			mocks.getAgentParameters
+		];
+		const calls = () => reads.map((read) => read.mock.calls.length);
+		const send = (event: { type: string; agent_id?: string }) => {
+			for (const listener of stream.listeners) listener(event);
+		};
+		expect(calls()).toEqual([1, 1, 1, 1, 1, 1, 1]);
+
+		send({ type: 'job.status', agent_id: 'a_02' });
+		send({ type: 'host.offline', agent_id: 'a_02' });
+		send({ type: 'alert.changed' });
+		await waitFor(() => expect(calls()).toEqual([1, 1, 2, 1, 1, 1, 1]));
+
+		send({ type: 'job.status', agent_id: 'a_01' });
+		await waitFor(() => expect(calls()).toEqual([2, 2, 2, 1, 1, 1, 1]));
+
+		send({ type: 'resync' });
+		await waitFor(() => expect(calls()).toEqual([3, 3, 3, 2, 2, 2, 2]));
+	});
+
 	it('fr_hk_08 shows the trust mode with the interpreters', async () => {
 		mocks.getAgent.mockResolvedValue(
 			agent({ server_scripts: 'enabled', script_interpreters: ['bash', 'sh'] })
