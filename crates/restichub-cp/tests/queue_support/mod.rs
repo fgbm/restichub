@@ -21,9 +21,10 @@ use restichub_db::test_util::TestDatabase;
 use restichub_db::{AgentId, PLATFORM_TENANT_ID, SigningKeyRole, TenantId, signing};
 use restichub_emulator::enroll::{EnrollFacts, EnrollTls, EnrolledIdentity, enroll_tls};
 use restichub_proto::agent::v1::{
-    AgentHello, AgentMessage, ControlMessage, ErrorDetail, ForgetGroup, ForgetResult,
-    ForgetSnapshot, Job, JobAck, JobResult, JobStatus, SignedJob, StepResult, StepStatus,
-    agent_message, agent_service_client::AgentServiceClient, control_message, step_result,
+    AgentHello, AgentMessage, CertificateSigningRequest, ControlMessage, ErrorDetail, ForgetGroup,
+    ForgetResult, ForgetSnapshot, Job, JobAck, JobResult, JobStatus, SignedJob, StepResult,
+    StepStatus, agent_message, agent_service_client::AgentServiceClient, control_message,
+    step_result,
 };
 use restichub_proto::signing::{Expected, KeyRing, verify_job};
 use serde_json::{Value, json};
@@ -877,6 +878,26 @@ pub struct FakeAgent {
 }
 
 impl FakeAgent {
+    /// Waits until the control plane reads the messages of the stream.
+    ///
+    /// The agent is online before that: the control plane still fails the running jobs that the
+    /// hello does not list. A test that writes a running job itself, or that moves the clock of the
+    /// stream, must wait. An empty request gets a refusal at once and changes nothing.
+    pub async fn wait_until_served(&mut self) {
+        self.tx
+            .send(AgentMessage {
+                payload: Some(agent_message::Payload::CertificateSigningRequest(
+                    CertificateSigningRequest::default(),
+                )),
+            })
+            .await
+            .expect("cannot send the request");
+        while !matches!(
+            next_message(&mut self.inbound).await.payload,
+            Some(control_message::Payload::CertificateRejected(_))
+        ) {}
+    }
+
     /// The next signed job within `wait`, or `None`. A heartbeat is skipped.
     pub async fn try_job(&mut self, wait: Duration) -> Option<SignedJob> {
         let deadline = tokio::time::Instant::now() + wait;

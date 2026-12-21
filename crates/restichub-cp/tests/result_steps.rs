@@ -42,7 +42,8 @@ async fn ac_pr_07_only_the_final_result_arrives_and_repeats() {
         return;
     };
     let env = Env::start(db, test_queue()).await;
-    let agent = env.connect_agent("copy").await;
+    let mut agent = env.connect_agent("copy").await;
+    agent.wait_until_served().await;
     let repo = env.create_repository(agent.id, "pw").await;
     let job = running(&env, agent.id, repo, JobKind::Forget).await;
     let step = StepResult {
@@ -94,7 +95,8 @@ async fn ac_rs_01_the_final_result_stores_only_the_listing_of_its_job() {
         return;
     };
     let env = Env::start(db, test_queue()).await;
-    let agent = env.connect_agent("listing").await;
+    let mut agent = env.connect_agent("listing").await;
+    agent.wait_until_served().await;
     let repo = env.create_repository(agent.id, "pw").await;
     let job = running(&env, agent.id, repo, JobKind::Snapshots).await;
     let mut step = StepResult {
@@ -125,7 +127,8 @@ async fn ac_sc_06_prune_marks_a_lock_even_after_the_step_limit() {
         return;
     };
     let env = Env::start(db, test_queue()).await;
-    let agent = env.connect_agent("retention").await;
+    let mut agent = env.connect_agent("retention").await;
+    agent.wait_until_served().await;
     let repo = env.create_repository(agent.id, "pw").await;
     for live in [true, false] {
         for count in [
@@ -191,7 +194,8 @@ async fn fr_pr_07_a_failed_lock_mark_rolls_back_the_step_until_redelivery() {
         return;
     };
     let env = Env::start(db, test_queue()).await;
-    let agent = env.connect_agent("retry").await;
+    let mut agent = env.connect_agent("retry").await;
+    agent.wait_until_served().await;
     let repo = env.create_repository(agent.id, "pw").await;
     let job = running(&env, agent.id, repo, JobKind::Backup).await;
     let step = StepResult {
