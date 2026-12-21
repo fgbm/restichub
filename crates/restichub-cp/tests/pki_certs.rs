@@ -122,7 +122,10 @@ async fn an_issued_agent_certificate_chains_to_the_root_and_has_the_san_and_life
             .expect("cannot read the basic constraints")
             .is_none_or(|extension| !extension.value.ca)
     );
-    assert_eq!(certificate_serial(&issued.cert_der).len(), 16);
+    assert_eq!(issued.serial.len(), 16);
+    // The DER integer drops the leading zero bytes, which one serial in 128 has.
+    let zeros = issued.serial.iter().take_while(|byte| **byte == 0).count();
+    assert!(certificate_serial(&issued.cert_der).ends_with(&issued.serial[zeros..]));
 
     assert_eq!(issued.chain_der.len(), 2);
     let issuing = parse_cert(&issued.chain_der[0]);
