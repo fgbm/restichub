@@ -1271,8 +1271,9 @@ async fn handle_message(
 /// The handlers write nothing for a refused job, so a repeat of a result stays away from the
 /// database (AC-PR-05).
 fn refused_before(state: &AppState, agent: AgentId, job_id: &str) -> bool {
-    crate::jobs::parse_job_id_value(job_id)
-        .is_some_and(|job_id| crate::job_data::refused_before(state, agent, job_id))
+    job_id
+        .parse()
+        .is_ok_and(|job_id| crate::job_data::refused_before(state, agent, job_id))
 }
 
 fn reject_certificate(tx: &mpsc::Sender<ControlMessage>, reason: CertificateRejectReason) {

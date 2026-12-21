@@ -201,7 +201,7 @@ pub async fn fail_unlisted_running(
     let listed: Vec<uuid::Uuid> = listed
         .iter()
         .take(MAX_LISTED_JOBS)
-        .filter_map(|id| crate::jobs::parse_job_id_value(id))
+        .filter_map(|id| id.parse::<JobId>().ok())
         .map(|id| id.as_uuid())
         .collect();
     let now = state.auth().clock.now();

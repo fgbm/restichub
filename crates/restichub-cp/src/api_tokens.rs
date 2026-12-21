@@ -10,10 +10,7 @@ use axum::http::StatusCode;
 use restichub_db::audit::{Actor, AuditAction, diff};
 use restichub_db::{ApiTokenId, Role, api_tokens};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext, allowed_role};
@@ -21,7 +18,7 @@ use crate::error::{ApiError, map_write_error};
 use crate::json::ApiJson;
 use crate::server::AppState;
 use crate::token;
-use crate::validation::Reason;
+use crate::values::{format_time, parse_id, parse_time};
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateTokenRequest {
@@ -126,20 +123,10 @@ pub async fn create_token(
     let role = body.role;
     let name = crate::validation::validate_token_name("name", &body.name)?;
     let now = state.auth().clock.now();
-    let expires_at = match &body.expires_at {
-        Some(value) => {
-            let parsed = OffsetDateTime::parse(value, &Rfc3339).map_err(|error| {
-                ApiError::invalid_field_cause(
-                    "expires_at",
-                    Reason::InvalidFormat,
-                    error.to_string(),
-                )
-            })?;
-            crate::validation::validate_expiry("expires_at", parsed, now)?;
-            Some(parsed)
-        }
-        None => None,
-    };
+    let expires_at = parse_time("expires_at", body.expires_at.as_deref())?;
+    if let Some(expires_at) = expires_at {
+        crate::validation::validate_expiry("expires_at", expires_at, now)?;
+    }
     let created_by = match context.actor {
         Actor::User(user_id) => user_id,
         Actor::ApiToken(token_id) => creator_of(&state, context.tenant_id, token_id).await?,
@@ -209,11 +196,7 @@ pub async fn revoke_token(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::ApiTokensWrite)?;
-    let token_id = Uuid::parse_str(&id)
-        .map(ApiTokenId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })?;
+    let token_id = parse_id::<ApiTokenId>("id", &id)?;
     let now = state.auth().clock.now();
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     let token = api_tokens::get(&mut tx, token_id).await?;
@@ -243,8 +226,4 @@ async fn creator_of(
     token.map(|token| token.created_by).ok_or_else(|| {
         ApiError::internal(format!("the token {token_id} is not found after the read"))
     })
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }

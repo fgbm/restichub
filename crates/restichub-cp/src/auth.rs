@@ -30,6 +30,7 @@ use crate::server::AppState;
 use crate::token;
 use crate::validation;
 use crate::validation::Reason;
+use crate::values::parse_id;
 use crate::views::{TenantView, UserView};
 
 /// Limit of the username.
@@ -332,7 +333,7 @@ pub async fn switch_tenant(
     let Some(session_id) = context.session_id else {
         return Err(ApiError::forbidden());
     };
-    let tenant_id = parse_tenant_id(&body.tenant_id)?;
+    let tenant_id = parse_id::<TenantId>("tenant_id", &body.tenant_id)?;
     if tenant_id == context.tenant_id {
         return Err(ApiError::invalid_argument("tenant_id"));
     }
@@ -681,16 +682,4 @@ fn user_agent(headers: &HeaderMap) -> Option<String> {
         .get(header::USER_AGENT)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned)
-}
-
-fn parse_tenant_id(value: &str) -> Result<TenantId, ApiError> {
-    uuid::Uuid::parse_str(value)
-        .map(TenantId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause(
-                "tenant_id",
-                validation::Reason::InvalidFormat,
-                error.to_string(),
-            )
-        })
 }

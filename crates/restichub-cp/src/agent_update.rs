@@ -1,3 +1,4 @@
+use crate::values::parse_id;
 use crate::{
     agent_stream::JobSend,
     agent_version::{AgentVersionStatus, CONTROL_PLANE_VERSION},
@@ -63,7 +64,7 @@ pub async fn update_agent(
     ApiJson(body): ApiJson<UpdateAgentRequest>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::AgentsWrite)?;
-    let id = crate::agents::parse_agent_id(&id)?;
+    let id = parse_id::<AgentId>("id", &id)?;
     let now = state.auth().clock.now();
     let request = Uuid::now_v7();
     let tenant = context.tenant_id;

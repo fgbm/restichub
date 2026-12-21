@@ -8,18 +8,17 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use restichub_db::audit::{self, Actor, AuditAction, diff};
 use restichub_db::users::WriteStatus;
-use restichub_db::{PLATFORM_TENANT_ID, auth, memberships, users};
+use restichub_db::{PLATFORM_TENANT_ID, UserId, auth, memberships, users};
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
-use crate::jobs::format_time;
 use crate::json::ApiJson;
 use crate::password;
-use crate::platform_users::parse_uuid;
 use crate::server::AppState;
 use crate::users::ResetPasswordRequest;
 use crate::validation;
+use crate::values::{format_time, parse_id};
 use crate::views::{PlatformMembershipView, PlatformUserRecordView, PlatformUserView};
 
 /// Reads one account of the installation with its memberships (Platform Admin only).
@@ -41,7 +40,7 @@ pub async fn get_account(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<PlatformUserRecordView>, ApiError> {
     context.authorize(Operation::PlatformUsersRead)?;
-    let user_id = parse_uuid(&id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
     let mut tx = state.db().begin_platform().await?;
     let Some(account) = users::platform_account(&mut tx, user_id).await? else {
         return Err(ApiError::not_found());
@@ -89,7 +88,7 @@ pub async fn reset_password(
     ApiJson(body): ApiJson<ResetPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::PlatformUsersWrite)?;
-    let user_id = parse_uuid(&id)?;
+    let user_id = parse_id::<UserId>("id", &id)?;
     // A reset of the own account skips the current password check of the self change.
     if context.actor == Actor::User(user_id) {
         return Err(ApiError::forbidden());

@@ -30,7 +30,6 @@ use restichub_db::enrollment_tokens::{self, EnrollmentConsume, EnrollmentRefusal
 use restichub_db::{AgentId, EnrollmentTokenId, TenantId, TenantTx};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
 
 use crate::client_ip::ClientIp;
@@ -39,6 +38,7 @@ use crate::json::ApiJson;
 use crate::pki::CaError;
 use crate::server::AppState;
 use crate::validation::{self, Reason};
+use crate::values::format_time;
 
 /// The token prefix that the response of a refused request does not reveal.
 const TOKEN_PREFIX_LEN: usize = 8;
@@ -458,8 +458,4 @@ fn to_hex(bytes: &[u8]) -> String {
         let _ = write!(text, "{byte:02x}");
     }
     text
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }

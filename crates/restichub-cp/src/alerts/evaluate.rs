@@ -20,7 +20,7 @@ use time::{Duration, OffsetDateTime};
 use super::message::{MAX_TEXT_CHARS, scrub};
 use super::rpo::{self, RpoState};
 use crate::queue::AgentView;
-use time::format_description::well_known::Rfc3339;
+use crate::values::format_time;
 
 /// The statement limit of one evaluation. The pass reads the job history of the whole look-back
 /// window, which takes longer than the default limit of a request on a large installation. The
@@ -223,9 +223,7 @@ fn rpo_findings(plans: &[RpoPlan], now: OffsetDateTime, findings: &mut Findings)
         let params = AlertParams {
             elapsed_seconds: Some(status.age.whole_seconds()),
             rpo_seconds: Some(status.rpo.whole_seconds()),
-            last_success_at: status
-                .has_success
-                .then(|| status.reference.format(&Rfc3339).unwrap_or_default()),
+            last_success_at: status.has_success.then(|| format_time(status.reference)),
             ..AlertParams::default()
         };
         findings.active.push(Candidate {

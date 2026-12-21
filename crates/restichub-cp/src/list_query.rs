@@ -1,6 +1,9 @@
 //! The query values that the filtered lists share (FR-UI-01): comma lists, the sort order and the
 //! page window.
 
+use std::fmt::Display;
+use std::str::FromStr;
+
 // The raw extractor is the only place that parses a query: this wrapper maps its rejection.
 #[allow(clippy::disallowed_types)]
 use axum::extract::{FromRequestParts, Query};
@@ -8,9 +11,9 @@ use axum::http::request::Parts;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
 
+use restichub_db::audit::is_supported_time;
 use restichub_db::job_search::CappedCount;
 
 use crate::error::ApiError;
@@ -147,14 +150,36 @@ pub fn parse_search(value: Option<&str>) -> Result<Option<String>, ApiError> {
     Ok(Some(text.to_owned()))
 }
 
-pub fn parse_time(field: &str, value: Option<&str>) -> Result<Option<OffsetDateTime>, ApiError> {
+/// The place after a row of a list in the order of a time and an identifier.
+pub fn encode_cursor(time: OffsetDateTime, id: impl Display) -> String {
+    format!("{};{id}", time.unix_timestamp_nanos())
+}
+
+pub fn parse_cursor<T>(value: Option<&str>) -> Result<Option<(OffsetDateTime, T)>, ApiError>
+where
+    T: FromStr<Err = uuid::Error>,
+{
     value
-        .map(|text| {
-            OffsetDateTime::parse(text, &Rfc3339).map_err(|cause| {
-                ApiError::invalid_field_cause(field, Reason::InvalidFormat, cause.to_string())
-            })
-        })
+        .map(decode_cursor)
         .transpose()
+        .map_err(|cause| ApiError::invalid_field_cause("cursor", Reason::InvalidFormat, cause))
+}
+
+fn decode_cursor<T>(value: &str) -> Result<(OffsetDateTime, T), String>
+where
+    T: FromStr<Err = uuid::Error>,
+{
+    let (time, id) = value.split_once(';').ok_or("the cursor holds no `;`")?;
+    let nanos = time
+        .parse()
+        .map_err(|error: std::num::ParseIntError| error.to_string())?;
+    let time =
+        OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|error| error.to_string())?;
+    if !is_supported_time(time) {
+        return Err("the time of the cursor is outside the supported range".to_owned());
+    }
+    let id = id.parse().map_err(|error: uuid::Error| error.to_string())?;
+    Ok((time, id))
 }
 
 pub fn check_period(
@@ -201,8 +226,14 @@ pub fn check_window(
 
 #[cfg(test)]
 mod tests {
+    use restichub_db::PlanId;
+    use time::OffsetDateTime;
+    use time::macros::datetime;
+    use uuid::Uuid;
+
     use super::{
-        MAX_LIST_VALUES, MAX_OFFSET, MAX_SEARCH, check_window, parse_list, parse_search, split_list,
+        MAX_LIST_VALUES, MAX_OFFSET, MAX_SEARCH, check_window, encode_cursor, parse_cursor,
+        parse_list, parse_search, split_list,
     };
 
     #[test]
@@ -240,5 +271,28 @@ mod tests {
         assert!(check_window(None, Some(MAX_OFFSET), false).is_ok());
         assert!(check_window(None, Some(MAX_OFFSET + 1), false).is_err());
         assert!(check_window(None, Some(-1), false).is_err());
+    }
+
+    #[test]
+    fn a_cursor_round_trips() {
+        let place = (datetime!(2026-10-12 10:00:00.123456 UTC), PlanId::new());
+        let cursor = encode_cursor(place.0, place.1);
+        assert_eq!(parse_cursor(Some(&cursor)).ok(), Some(Some(place)));
+        assert!(matches!(parse_cursor::<PlanId>(None), Ok(None)));
+    }
+
+    #[test]
+    fn a_bad_cursor_is_refused() {
+        let id = Uuid::nil();
+        let refused = [
+            "nope".to_owned(),
+            "0;not-a-uuid".to_owned(),
+            encode_cursor(datetime!(1900-01-01 0:00 UTC), id),
+            encode_cursor(OffsetDateTime::UNIX_EPOCH - time::Duration::SECOND, id),
+            format!("{};{id}", i128::MAX),
+        ];
+        for cursor in refused {
+            assert!(parse_cursor::<PlanId>(Some(&cursor)).is_err(), "{cursor}");
+        }
     }
 }

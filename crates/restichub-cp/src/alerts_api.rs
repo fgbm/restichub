@@ -5,23 +5,24 @@
 
 use axum::Json;
 use axum::extract::State;
-use restichub_db::AlertId;
 use restichub_db::alerts::{
     self as repo, Alert, AlertCursor, AlertKind, AlertPage, AlertParams, AlertRule, AlertStatus,
 };
 use restichub_db::audit::{AuditAction, diff};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 
 use crate::alerts::message::{error_text, link};
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
-use crate::list_query::{ApiQuery, TabCount, check_window, parse_list, parse_search};
+use crate::list_query::{
+    ApiQuery, TabCount, check_window, encode_cursor, parse_cursor, parse_list, parse_search,
+};
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::format_time;
 
 /// The largest threshold of a rule: one year in minutes.
 const MAX_THRESHOLD_MINUTES: i32 = 525_600;
@@ -157,14 +158,8 @@ pub async fn list_alerts(
         kinds: parse_list("kind", query.kind.as_deref(), AlertKind::parse)?,
         search: parse_search(query.q.as_deref())?,
         offset: query.offset.unwrap_or(0),
-        after: query
-            .cursor
-            .as_deref()
-            .map(decode_cursor)
-            .transpose()
-            .map_err(|cause| {
-                ApiError::invalid_field_cause("cursor", Reason::InvalidFormat, cause)
-            })?,
+        after: parse_cursor(query.cursor.as_deref())?
+            .map(|(opened_at, id)| AlertCursor { opened_at, id }),
     };
     let (result, (open, resolved)) = context
         .tenant_tx(&state, async |tx| {
@@ -173,12 +168,10 @@ pub async fn list_alerts(
         })
         .await?;
     let next_cursor = if result.has_more && query.offset.is_none() {
-        result.alerts.last().map(|alert| {
-            encode_cursor(AlertCursor {
-                opened_at: alert.opened_at,
-                id: alert.id,
-            })
-        })
+        result
+            .alerts
+            .last()
+            .map(|alert| encode_cursor(alert.opened_at, alert.id))
     } else {
         None
     };
@@ -335,32 +328,4 @@ fn rules_value(rules: &[AlertRule]) -> serde_json::Value {
         );
     }
     serde_json::Value::Object(map)
-}
-
-fn encode_cursor(cursor: AlertCursor) -> String {
-    format!("{};{}", cursor.opened_at.unix_timestamp_nanos(), cursor.id)
-}
-
-fn decode_cursor(value: &str) -> Result<AlertCursor, String> {
-    let (time, id) = value
-        .split_once(';')
-        .ok_or_else(|| "the cursor holds no `;`".to_owned())?;
-    let nanos: i128 = time
-        .parse()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    let opened_at =
-        OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|error| error.to_string())?;
-    if !(1970..=9999).contains(&opened_at.year()) {
-        return Err("the time of the cursor is outside the supported range".to_owned());
-    }
-    let id: uuid::Uuid = id.parse().map_err(|error: uuid::Error| error.to_string())?;
-    Ok(AlertCursor {
-        opened_at,
-        id: AlertId::from_uuid(id),
-    })
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    use time::format_description::well_known::Rfc3339;
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }

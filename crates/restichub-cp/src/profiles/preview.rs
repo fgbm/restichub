@@ -26,14 +26,15 @@ use crate::parameters::{ParameterDef, ParameterDefRequest, ParameterDefView};
 use crate::scripts::ScriptDef;
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::parse_id;
 
 use super::settings::{
     BackupOptions, CheckOptions, CreateProfileRequest, ProfilePaths, Retention, profile_tag,
     validate_draft,
 };
 use super::{
-    compile_error_to_api, compiler_profile_from_row, parse_agent_id, preview_error_to_api,
-    repository_access, script_secrets, target_facts_with,
+    compile_error_to_api, compiler_profile_from_row, preview_error_to_api, repository_access,
+    script_secrets, target_facts_with,
 };
 
 /// The profile fields describe a draft: the server validates them as a create request, stores
@@ -160,11 +161,11 @@ pub async fn preview_profile(
     ApiJson(body): ApiJson<PreviewRequest>,
 ) -> Result<Json<PreviewResponse>, ApiError> {
     context.authorize(Operation::ProfilesRead)?;
-    let agent_id = parse_agent_id(&body.agent_id)?;
+    let agent_id = parse_id::<AgentId>("agent_id", &body.agent_id)?;
     let profile_id = body
         .profile_id
         .as_deref()
-        .map(parse_preview_profile_id)
+        .map(|id| parse_id::<ProfileId>("profile_id", id))
         .transpose()?;
     let repository_id = body.repository_id.clone();
     // A draft names settings, so it needs the write right. Without it the stored profile gives
@@ -296,10 +297,7 @@ async fn named_repository(
     tx: &mut restichub_db::TenantTx<'_>,
     value: &str,
 ) -> Result<Repository, ApiError> {
-    let id = uuid::Uuid::parse_str(value.trim()).map_err(|error| {
-        ApiError::invalid_field_cause("repository_id", Reason::InvalidFormat, error.to_string())
-    })?;
-    let repository_id = restichub_db::RepositoryId::from_uuid(id);
+    let repository_id = parse_id("repository_id", value)?;
     let Some(repository) = repositories_repo::get(tx, repository_id).await? else {
         return Err(ApiError::invalid_field("repository_id", Reason::Unknown));
     };
@@ -386,13 +384,4 @@ fn stored_scripts(stored: Option<&Profile>) -> Result<Vec<ScriptDef>, ApiError> 
         Some(profile) => crate::scripts::from_row(&profile.scripts),
         None => Ok(Vec::new()),
     }
-}
-
-/// The stored profile of the draft. It comes from the body, so a bad value names that field.
-fn parse_preview_profile_id(value: &str) -> Result<ProfileId, ApiError> {
-    uuid::Uuid::parse_str(value.trim())
-        .map(ProfileId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("profile_id", Reason::InvalidFormat, error.to_string())
-        })
 }

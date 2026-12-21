@@ -30,12 +30,13 @@ use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::{ApiError, map_write_error};
 use crate::json::ApiJson;
-use crate::list_query::ApiQuery;
+use crate::list_query::{ApiQuery, encode_cursor, parse_cursor};
 use crate::parameters::{self, ParameterValueDef, PlanParameterValueView};
 use crate::schedule::{Schedule, ScheduleError};
 use crate::schedule_failure::ScheduleFailureView;
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::{format_time, parse_id};
 
 /// The largest number of fire times that the preview returns (FR-SC-01).
 const MAX_PREVIEW_RUNS: usize = 20;
@@ -267,14 +268,8 @@ pub async fn list_plans(
     context.authorize(Operation::PlansRead)?;
     let page = PlanPage {
         limit: query.limit.unwrap_or(repo::DEFAULT_PAGE_LIMIT),
-        after: query
-            .cursor
-            .as_deref()
-            .map(decode_cursor)
-            .transpose()
-            .map_err(|cause| {
-                ApiError::invalid_field_cause("cursor", Reason::InvalidFormat, cause)
-            })?,
+        after: parse_cursor(query.cursor.as_deref())?
+            .map(|(created_at, id)| PlanCursor { created_at, id }),
     };
     let (result, values) = context
         .tenant_tx(&state, async |tx| {
@@ -285,12 +280,10 @@ pub async fn list_plans(
         .await?;
     let may_read_text = parameters::may_read_text(&context);
     let next_cursor = if result.has_more {
-        result.plans.last().map(|plan| {
-            encode_cursor(PlanCursor {
-                created_at: plan.created_at,
-                id: plan.id,
-            })
-        })
+        result
+            .plans
+            .last()
+            .map(|plan| encode_cursor(plan.created_at, plan.id))
     } else {
         None
     };
@@ -325,7 +318,7 @@ pub async fn get_plan(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<PlanView>, ApiError> {
     context.authorize(Operation::PlansRead)?;
-    let plan_id = parse_plan_id(&id)?;
+    let plan_id = parse_id::<PlanId>("id", &id)?;
     let (plan, values) = context
         .tenant_tx(&state, async |tx| {
             let plan = repo::get(tx, plan_id).await?;
@@ -508,7 +501,7 @@ pub async fn update_plan(
     ApiJson(body): ApiJson<UpdatePlanRequest>,
 ) -> Result<Json<PlanResponse>, ApiError> {
     context.authorize(Operation::PlansWrite)?;
-    let plan_id = parse_plan_id(&id)?;
+    let plan_id = parse_id::<PlanId>("id", &id)?;
     let now = state.auth().clock.now();
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     // The advisory lock comes first: it serializes every write that can change the completeness of
@@ -645,7 +638,7 @@ pub async fn delete_plan(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::PlansWrite)?;
-    let plan_id = parse_plan_id(&id)?;
+    let plan_id = parse_id::<PlanId>("id", &id)?;
     let now = state.auth().clock.now();
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     tx.lock(parameters::PARAMETERS_LOCK).await?;
@@ -696,7 +689,7 @@ pub async fn next_runs(
     ApiQuery(query): ApiQuery<NextRunsQuery>,
 ) -> Result<Json<NextRunsResponse>, ApiError> {
     context.authorize(Operation::PlansRead)?;
-    let plan_id = parse_plan_id(&id)?;
+    let plan_id = parse_id::<PlanId>("id", &id)?;
     let count = query.count.unwrap_or(DEFAULT_PREVIEW_RUNS);
     if count == 0 || count > MAX_PREVIEW_RUNS {
         return Err(ApiError::invalid_field("count", Reason::TooLong));
@@ -828,17 +821,13 @@ struct PlanPayload<'a> {
 
 fn validate_input(payload: PlanPayload<'_>) -> Result<PlanInput, ApiError> {
     let name = crate::validation::validate_record_name("name", &payload.name.unwrap_or_default())?;
-    let profile_id = parse_id("profile_id", payload.profile_id, ProfileId::from_uuid)?;
-    let agent_id = parse_id("agent_id", payload.agent_id, AgentId::from_uuid)?;
+    let profile_id = parse_id("profile_id", payload.profile_id)?;
+    let agent_id = parse_id("agent_id", payload.agent_id)?;
     // The plan always names its repository, so a request without one is refused here (ADR-0047).
     if payload.repository_id.trim().is_empty() {
         return Err(ApiError::invalid_field("repository_id", Reason::Empty));
     }
-    let repository_id = parse_id(
-        "repository_id",
-        payload.repository_id,
-        RepositoryId::from_uuid,
-    )?;
+    let repository_id = parse_id("repository_id", payload.repository_id)?;
     let cron = payload.cron.trim().to_owned();
     let time_zone = payload.time_zone.trim().to_owned();
     // A schedule that the cron parser refuses names the fields here, so the handler and the preview
@@ -966,41 +955,6 @@ async fn check_references(
     Ok(())
 }
 
-fn parse_id<T>(field: &'static str, value: &str, wrap: fn(uuid::Uuid) -> T) -> Result<T, ApiError> {
-    uuid::Uuid::parse_str(value.trim())
-        .map(wrap)
-        .map_err(|error| {
-            ApiError::invalid_field_cause(field, Reason::InvalidFormat, error.to_string())
-        })
-}
-
-pub(crate) fn parse_plan_id(value: &str) -> Result<PlanId, ApiError> {
-    parse_id("id", value, PlanId::from_uuid)
-}
-
-fn encode_cursor(cursor: PlanCursor) -> String {
-    format!("{};{}", cursor.created_at.unix_timestamp_nanos(), cursor.id)
-}
-
-fn decode_cursor(value: &str) -> Result<PlanCursor, String> {
-    let (time, id) = value
-        .split_once(';')
-        .ok_or_else(|| "the cursor holds no `;`".to_owned())?;
-    let nanos: i128 = time
-        .parse()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    let created_at = time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
-        .map_err(|error| error.to_string())?;
-    if !(1970..=9999).contains(&created_at.year()) {
-        return Err("the time of the cursor is outside the supported range".to_owned());
-    }
-    let id = id.parse().map_err(|error: uuid::Error| error.to_string())?;
-    Ok(PlanCursor {
-        created_at,
-        id: PlanId::from_uuid(id),
-    })
-}
-
 fn plan_value(
     input: &PlanInput,
     previous: Option<&[restichub_db::parameters::ParameterValue]>,
@@ -1035,9 +989,4 @@ fn stored_value(
         "enabled": plan.enabled,
         "rpo_seconds": plan.rpo_seconds,
     })
-}
-
-fn format_time(value: time::OffsetDateTime) -> String {
-    use time::format_description::well_known::Rfc3339;
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }

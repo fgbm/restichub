@@ -14,21 +14,20 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use restichub_db::audit::{AuditAction, AuditEvent};
 use restichub_db::tenants as repo;
-use restichub_db::tenants::{TenantFilter, TenantPage, TenantSummary};
+use restichub_db::tenants::{TenantFilter, TenantPage};
 use restichub_db::{PLATFORM_TENANT_ID, TenantId, TenantStatus};
 use restichub_secrets::{generate_dek, wrap_dek};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::{ApiError, ErrorCode, map_write_error};
 use crate::json::ApiJson;
-use crate::list_query::ApiQuery;
+use crate::list_query::{ApiQuery, encode_cursor, parse_cursor};
 use crate::server::AppState;
 use crate::validation;
+use crate::values::parse_id;
 use crate::views::PlatformTenantView;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -166,7 +165,7 @@ pub async fn get_tenant(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<PlatformTenantView>, ApiError> {
     context.authorize(Operation::PlatformTenantsRead)?;
-    let tenant_id = parse_tenant_id(&id)?;
+    let tenant_id = parse_id::<TenantId>("id", &id)?;
     let tenant = {
         let mut tx = state.db().begin_platform().await?;
         let tenant = repo::get_platform(&mut tx, tenant_id).await?;
@@ -203,7 +202,7 @@ pub async fn suspend_tenant(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::PlatformTenantsWrite)?;
-    let tenant_id = parse_tenant_id(&id)?;
+    let tenant_id = parse_id::<TenantId>("id", &id)?;
     if tenant_id == PLATFORM_TENANT_ID {
         return Err(ApiError::protected(ErrorCode::PlatformTenantProtected));
     }
@@ -242,7 +241,7 @@ pub async fn resume_tenant(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::PlatformTenantsWrite)?;
-    let tenant_id = parse_tenant_id(&id)?;
+    let tenant_id = parse_id::<TenantId>("id", &id)?;
     let event = context.audit_event(AuditAction::TenantResume, "tenant", tenant_id.as_uuid());
     transition(
         &state,
@@ -279,7 +278,7 @@ pub async fn delete_tenant(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::PlatformTenantsWrite)?;
-    let tenant_id = parse_tenant_id(&id)?;
+    let tenant_id = parse_id::<TenantId>("id", &id)?;
     if tenant_id == PLATFORM_TENANT_ID {
         return Err(ApiError::protected(ErrorCode::PlatformTenantProtected));
     }
@@ -332,20 +331,17 @@ fn page(query: &TenantListQuery) -> Result<TenantPage, ApiError> {
         .limit
         .unwrap_or(repo::DEFAULT_PAGE_LIMIT)
         .clamp(1, repo::MAX_PAGE_LIMIT);
-    let after = query
-        .cursor
-        .as_deref()
-        .map(decode_cursor)
-        .transpose()
-        .map_err(|cause| {
-            ApiError::invalid_field_cause("cursor", validation::Reason::InvalidFormat, cause)
-        })?;
+    let after = parse_cursor(query.cursor.as_deref())?
+        .map(|(created_at, id)| repo::TenantCursor { created_at, id });
     Ok(TenantPage { limit, after })
 }
 
 fn response(result: repo::TenantPageResult) -> TenantListResponse {
     let next_cursor = if result.has_more {
-        result.tenants.last().map(encode_cursor)
+        result
+            .tenants
+            .last()
+            .map(|tenant| encode_cursor(tenant.created_at, tenant.id))
     } else {
         None
     };
@@ -356,73 +352,5 @@ fn response(result: repo::TenantPageResult) -> TenantListResponse {
             .map(PlatformTenantView::from)
             .collect(),
         next_cursor,
-    }
-}
-
-fn encode_cursor(tenant: &TenantSummary) -> String {
-    format!("{};{}", tenant.created_at.unix_timestamp_nanos(), tenant.id)
-}
-
-fn decode_cursor(value: &str) -> Result<repo::TenantCursor, String> {
-    let (time, id) = value
-        .split_once(';')
-        .ok_or_else(|| "the cursor holds no `;`".to_owned())?;
-    let nanos: i128 = time
-        .parse()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    let created_at =
-        OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|error| error.to_string())?;
-    let id: Uuid = id.parse().map_err(|error: uuid::Error| error.to_string())?;
-    Ok(repo::TenantCursor {
-        created_at,
-        id: TenantId::from_uuid(id),
-    })
-}
-
-fn parse_tenant_id(value: &str) -> Result<TenantId, ApiError> {
-    Uuid::parse_str(value)
-        .map(TenantId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause(
-                "id",
-                validation::Reason::InvalidFormat,
-                error.to_string(),
-            )
-        })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{decode_cursor, encode_cursor};
-    use restichub_db::TenantId;
-    use restichub_db::TenantStatus;
-    use restichub_db::tenants::TenantSummary;
-    use time::OffsetDateTime;
-    use uuid::Uuid;
-
-    #[test]
-    fn a_good_cursor_round_trips() {
-        let tenant = TenantSummary {
-            id: TenantId::new(),
-            name: "acme".to_owned(),
-            status: TenantStatus::Active,
-            created_at: OffsetDateTime::now_utc(),
-            user_count: 1,
-            agent_count: 0,
-            admin_state: restichub_db::AdminState::Present,
-        };
-        let decoded = decode_cursor(&encode_cursor(&tenant));
-        assert_eq!(
-            decoded.map(|cursor| (cursor.created_at, cursor.id)),
-            Ok((tenant.created_at, tenant.id))
-        );
-    }
-
-    #[test]
-    fn a_bad_cursor_is_refused() {
-        assert!(decode_cursor("nope").is_err());
-        assert!(decode_cursor("0;not-a-uuid").is_err());
-        let cursor = format!("{};{}", i128::MAX, Uuid::nil());
-        assert!(decode_cursor(&cursor).is_err());
     }
 }

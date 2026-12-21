@@ -13,7 +13,7 @@ use restichub_db::job_steps::{self, JobProgress, JobStep, StepOutput};
 use restichub_db::jobs as job_repo;
 use restichub_db::restore::{self as restore_repo, JobRequest, OverwriteMode};
 use restichub_db::{
-    JobKind, JobStatus, LogLevel, LogStream, PlannedKind, PlannedPhase, StepStatus,
+    JobId, JobKind, JobStatus, LogLevel, LogStream, PlannedKind, PlannedPhase, StepStatus,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -21,11 +21,12 @@ use utoipa::{IntoParams, ToSchema};
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
-use crate::jobs::{JobView, format_time, parse_job_id};
+use crate::jobs::JobView;
 use crate::list_query::ApiQuery;
 use crate::log_store::{DatabaseLogStore, LogStore};
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::{format_time, parse_id};
 
 /// The lines of a log page when the request names no limit.
 const DEFAULT_LOG_LIMIT: i64 = 500;
@@ -239,7 +240,7 @@ pub async fn get_job(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<JobDetailView>, ApiError> {
     context.authorize(Operation::JobsRead)?;
-    let job_id = parse_job_id(&id)?;
+    let job_id = parse_id::<JobId>("id", &id)?;
     let now = state.auth().clock.now();
     // Every reader of the job must agree on its end, so the expiry is written before the read.
     let persisted = crate::job_expiry::end_overdue(&state, context.tenant_id, job_id, now).await;
@@ -395,7 +396,7 @@ pub async fn get_job_logs(
     ApiQuery(query): ApiQuery<LogQuery>,
 ) -> Result<Json<LogPageView>, ApiError> {
     context.authorize(Operation::JobsRead)?;
-    let job_id = parse_job_id(&id)?;
+    let job_id = parse_id::<JobId>("id", &id)?;
     let after_seq = query.after_seq.unwrap_or(0);
     if after_seq < 0 {
         return Err(ApiError::invalid_field("after_seq", Reason::InvalidFormat));

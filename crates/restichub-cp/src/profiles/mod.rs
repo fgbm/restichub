@@ -33,7 +33,7 @@ use restichub_db::audit::{AuditAction, diff};
 use restichub_db::plans as plans_repo;
 use restichub_db::profiles::{self as repo, ProfileCursor, ProfilePage};
 use restichub_db::repositories::Repository;
-use restichub_db::{AgentId, BackendKind, ProfileId};
+use restichub_db::{BackendKind, ProfileId};
 use restichub_proto::agent::v1::{
     RepositoryAccess, RestCredentials, S3Credentials, repository_access::BackendCredentials,
 };
@@ -45,10 +45,11 @@ use crate::context::{Operation, RequestContext};
 use crate::delete_check;
 use crate::error::{ApiError, map_write_error};
 use crate::json::ApiJson;
-use crate::list_query::ApiQuery;
+use crate::list_query::{ApiQuery, encode_cursor, parse_cursor};
 use crate::secrets::actor_user;
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::parse_id;
 
 pub use import::*;
 pub use preview::*;
@@ -59,9 +60,7 @@ pub use settings::{
     ProfilePaths, ProfileResponse, ProfileView, ProfileWarning, Retention, SnapshotFilter,
     UpdateProfileRequest,
 };
-use settings::{
-    parse_profile_id, profile_value, save_warnings, stored_value, validate_create, validate_update,
-};
+use settings::{profile_value, save_warnings, stored_value, validate_create, validate_update};
 
 /// Query parameters of the list endpoint (FR-PF-01).
 #[derive(Debug, Default, Deserialize, IntoParams)]
@@ -93,25 +92,17 @@ pub async fn list_profiles(
     context.authorize(Operation::ProfilesRead)?;
     let page = ProfilePage {
         limit: query.limit.unwrap_or(repo::DEFAULT_PAGE_LIMIT),
-        after: query
-            .cursor
-            .as_deref()
-            .map(decode_cursor)
-            .transpose()
-            .map_err(|cause| {
-                ApiError::invalid_field_cause("cursor", Reason::InvalidFormat, cause)
-            })?,
+        after: parse_cursor(query.cursor.as_deref())?
+            .map(|(created_at, id)| ProfileCursor { created_at, id }),
     };
     let result = context
         .tenant_tx(&state, async |tx| Ok(repo::list(tx, &page).await?))
         .await?;
     let next_cursor = if result.has_more {
-        result.profiles.last().map(|profile| {
-            encode_cursor(ProfileCursor {
-                created_at: profile.created_at,
-                id: profile.id,
-            })
-        })
+        result
+            .profiles
+            .last()
+            .map(|profile| encode_cursor(profile.created_at, profile.id))
     } else {
         None
     };
@@ -163,7 +154,7 @@ pub async fn get_profile(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<ProfileView>, ApiError> {
     context.authorize(Operation::ProfilesRead)?;
-    let profile_id = parse_profile_id(&id)?;
+    let profile_id = parse_id::<ProfileId>("id", &id)?;
     let profile = context
         .tenant_tx(&state, async |tx| Ok(repo::get(tx, profile_id).await?))
         .await?;
@@ -262,7 +253,7 @@ pub async fn update_profile(
     ApiJson(body): ApiJson<UpdateProfileRequest>,
 ) -> Result<Json<ProfileResponse>, ApiError> {
     context.authorize(Operation::ProfilesWrite)?;
-    let profile_id = parse_profile_id(&id)?;
+    let profile_id = parse_id::<ProfileId>("id", &id)?;
     let now = state.auth().clock.now();
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     // The advisory lock comes first: it serializes every write that can change the completeness of
@@ -391,7 +382,7 @@ pub async fn profile_usage(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<delete_check::UsageView>, ApiError> {
     context.authorize(Operation::ProfilesRead)?;
-    let profile_id = parse_profile_id(&id)?;
+    let profile_id = parse_id::<ProfileId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     if repo::get(&mut tx, profile_id).await?.is_none() {
         return Err(ApiError::not_found());
@@ -421,7 +412,7 @@ pub async fn delete_profile(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::ProfilesWrite)?;
-    let profile_id = parse_profile_id(&id)?;
+    let profile_id = parse_id::<ProfileId>("id", &id)?;
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     tx.lock(crate::parameters::PARAMETERS_LOCK).await?;
     let Some(current) = repo::get_for_update(&mut tx, profile_id).await? else {
@@ -441,37 +432,6 @@ pub async fn delete_profile(
     restichub_db::audit::insert(&mut tx, &event).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-fn parse_agent_id(value: &str) -> Result<AgentId, ApiError> {
-    uuid::Uuid::parse_str(value)
-        .map(AgentId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("agent_id", Reason::InvalidFormat, error.to_string())
-        })
-}
-
-fn encode_cursor(cursor: ProfileCursor) -> String {
-    format!("{};{}", cursor.created_at.unix_timestamp_nanos(), cursor.id)
-}
-
-fn decode_cursor(value: &str) -> Result<ProfileCursor, String> {
-    let (time, id) = value
-        .split_once(';')
-        .ok_or_else(|| "the cursor holds no `;`".to_owned())?;
-    let nanos: i128 = time
-        .parse()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    let created_at = time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
-        .map_err(|error| error.to_string())?;
-    if !(1970..=9999).contains(&created_at.year()) {
-        return Err("the time of the cursor is outside the supported range".to_owned());
-    }
-    let id = id.parse().map_err(|error: uuid::Error| error.to_string())?;
-    Ok(ProfileCursor {
-        created_at,
-        id: ProfileId::from_uuid(id),
-    })
 }
 
 /// The compiler input facts of a registered agent (FR-PF-03).

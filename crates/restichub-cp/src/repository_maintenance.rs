@@ -13,7 +13,7 @@ use restichub_db::jobs::{self as job_repo, NewJob};
 use restichub_db::maintenance::{self as schedules, MaintenanceSchedule, NewMaintenanceSchedule};
 use restichub_db::queue as queue_repo;
 use restichub_db::repositories as repo;
-use restichub_db::{JobId, MaintenanceTask};
+use restichub_db::{JobId, MaintenanceTask, RepositoryId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
@@ -21,15 +21,15 @@ use utoipa::ToSchema;
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::{ApiError, map_write_error};
-use crate::jobs::{JobView, ensure_agent_active, format_time};
+use crate::jobs::{JobView, ensure_agent_active};
 use crate::json::ApiJson;
 use crate::maintenance_scheduler::{DEFAULT_TIME_ZONE, default_cron};
 use crate::plans::next_run_at;
-use crate::repositories::parse_repository_id;
 use crate::schedule::{Schedule, ScheduleError};
 use crate::schedule_failure::ScheduleFailureView;
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::{format_time, parse_id};
 
 /// How long a manual maintenance run waits in the queue for its agent.
 const MANUAL_RUN_LIFETIME: time::Duration = time::Duration::hours(1);
@@ -156,7 +156,7 @@ pub async fn get_maintenance(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<MaintenanceView>, ApiError> {
     context.authorize(Operation::RepositoriesRead)?;
-    let repository_id = parse_repository_id(&id)?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
     let view = context
         .tenant_tx(&state, async |tx| {
             let Some(repository) = repo::get(tx, repository_id).await? else {
@@ -192,7 +192,7 @@ pub async fn update_maintenance(
     ApiJson(body): ApiJson<UpdateMaintenanceRequest>,
 ) -> Result<Json<MaintenanceView>, ApiError> {
     context.authorize(Operation::RepositoriesWrite)?;
-    let repository_id = parse_repository_id(&id)?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
     let now = state.auth().clock.now();
     let time_zone = body.time_zone.trim().to_owned();
     let inputs = [
@@ -311,7 +311,7 @@ pub async fn run_maintenance(
     ApiJson(body): ApiJson<RunMaintenanceRequest>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::JobsWrite)?;
-    let repository_id = parse_repository_id(&id)?;
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
     let now = state.auth().clock.now();
     let job_id = JobId::new();
     let created_by = crate::secrets::actor_user(&context.actor);

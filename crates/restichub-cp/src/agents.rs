@@ -16,16 +16,14 @@ use restichub_db::audit::{AuditAction, diff};
 use restichub_db::{AgentId, AgentStatus};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
 use crate::server::AppState;
-use crate::validation::Reason;
+use crate::values::{format_time, parse_id};
 
 /// Stores the facts of the last hello of an agent for the diagnostics, the Hosts screen, the
 /// Restore screen (FR-PR-09, FR-RS-03). The job builder never reads
@@ -236,7 +234,7 @@ pub async fn get_agent(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<AgentView>, ApiError> {
     context.authorize(Operation::AgentsRead)?;
-    let agent_id = parse_agent_id(&id)?;
+    let agent_id = parse_id::<AgentId>("id", &id)?;
     let agent = context
         .tenant_tx(&state, async |tx| Ok(repo::get(tx, agent_id).await?))
         .await?;
@@ -272,7 +270,7 @@ pub async fn edit_agent(
     ApiJson(body): ApiJson<EditAgentRequest>,
 ) -> Result<Json<AgentView>, ApiError> {
     context.authorize(Operation::AgentsWrite)?;
-    let agent_id = parse_agent_id(&id)?;
+    let agent_id = parse_id::<AgentId>("id", &id)?;
     let hostname = body
         .hostname
         .as_deref()
@@ -349,7 +347,7 @@ pub async fn revoke_agent(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     context.authorize(Operation::AgentsWrite)?;
-    let agent_id = parse_agent_id(&id)?;
+    let agent_id = parse_id::<AgentId>("id", &id)?;
     let actor = context.actor_user(&state).await?;
     let now = state.auth().clock.now();
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
@@ -416,7 +414,7 @@ pub async fn reenroll_agent(
     ApiError,
 > {
     context.authorize(Operation::AgentsWrite)?;
-    let agent_id = parse_agent_id(&id)?;
+    let agent_id = parse_id::<AgentId>("id", &id)?;
     let ttl = crate::enrollment_tokens::validate_bound_ttl(body.ttl_seconds)?;
     let agent = context
         .tenant_tx(&state, async |tx| Ok(repo::get(tx, agent_id).await?))
@@ -476,12 +474,8 @@ pub async fn replace_agent(
     ApiJson(body): ApiJson<ReplaceAgentRequest>,
 ) -> Result<Json<ReplaceAgentResponse>, ApiError> {
     context.authorize(Operation::AgentsWrite)?;
-    let new_id = parse_agent_id(&id)?;
-    let old_id = Uuid::parse_str(&body.old_agent_id)
-        .map(AgentId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("old_agent_id", Reason::InvalidFormat, error.to_string())
-        })?;
+    let new_id = parse_id::<AgentId>("id", &id)?;
+    let old_id = parse_id::<AgentId>("old_agent_id", &body.old_agent_id)?;
     let actor = context.actor_user(&state).await?;
     let now = state.auth().clock.now();
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
@@ -554,41 +548,6 @@ pub async fn replace_agent(
         repositories_moved: moved.repositories,
         queued_jobs_moved: moved.queued_jobs,
     }))
-}
-
-pub(crate) fn parse_agent_id(value: &str) -> Result<AgentId, ApiError> {
-    Uuid::parse_str(value)
-        .map(AgentId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
-}
-
-pub(crate) fn encode_cursor(cursor: repo::AgentCursor) -> String {
-    format!("{};{}", cursor.created_at.unix_timestamp_nanos(), cursor.id)
-}
-
-pub(crate) fn decode_cursor(value: &str) -> Result<repo::AgentCursor, String> {
-    let (time, id) = value
-        .split_once(';')
-        .ok_or_else(|| "the cursor holds no `;`".to_owned())?;
-    let nanos: i128 = time
-        .parse()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    let created_at =
-        OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|error| error.to_string())?;
-    if !(1970..=9999).contains(&created_at.year()) {
-        return Err("the time of the cursor is outside the supported range".to_owned());
-    }
-    let id = id.parse().map_err(|error: uuid::Error| error.to_string())?;
-    Ok(repo::AgentCursor {
-        created_at,
-        id: AgentId::from_uuid(id),
-    })
-}
-
-fn format_time(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }
 
 fn to_hex(bytes: &[u8]) -> String {

@@ -34,6 +34,7 @@ use utoipa::ToSchema;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::validation::Reason;
+use crate::values::parse_id;
 
 /// Limit of the parameters of one profile.
 pub const MAX_PARAMETERS: usize = 64;
@@ -356,13 +357,7 @@ pub fn validate_values(
                 secret_id: None,
             },
             (ParameterKind::Secret, None, Some(id)) => {
-                let id = uuid::Uuid::parse_str(id.trim()).map_err(|error| {
-                    ApiError::invalid_field_cause(
-                        format!("{at}.secret_id"),
-                        Reason::InvalidFormat,
-                        error.to_string(),
-                    )
-                })?;
+                let id = parse_id(&format!("{at}.secret_id"), &id)?;
                 ParameterValue {
                     name: value.name,
                     kind: ParameterKind::Secret,

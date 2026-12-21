@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use prost::Message as _;
-use prost_types::Timestamp;
 use restichub_db::audit::{self, AuditAction, AuditEvent};
 use restichub_db::signing::{self, NewSigningKey, SigningKeyRow, Version};
 use restichub_db::{Database, DbError, PLATFORM_TENANT_ID, SigningKeyRole};
@@ -36,6 +35,8 @@ use time::{Duration, OffsetDateTime};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 use zeroize::Zeroizing;
+
+use crate::clock::timestamp;
 
 /// The old current key retires at most this long after the rotation starts (ADR-0026).
 pub const ROTATION_OVERLAP: Duration = Duration::days(7);
@@ -846,11 +847,4 @@ async fn audit_retire(
     event.object_id = Some(id);
     audit::insert(tx, &event).await?;
     Ok(())
-}
-
-fn timestamp(time: OffsetDateTime) -> Timestamp {
-    Timestamp {
-        seconds: time.unix_timestamp(),
-        nanos: time.nanosecond() as i32,
-    }
 }

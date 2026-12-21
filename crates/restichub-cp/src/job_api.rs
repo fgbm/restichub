@@ -5,6 +5,8 @@
 //! confirmation. Each action writes a `queued` row and wakes the dispatcher; the dispatcher sends
 //! the job (ADR-0010). A job of another tenant gives HTTP 404 (AC-TN-01).
 
+use std::str::FromStr;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -24,19 +26,19 @@ use restichub_proto::agent::v1::{CancelJob, ControlMessage, control_message};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::{ApiError, map_write_error};
-use crate::jobs::{JobView, ensure_agent_active, parse_job_id, resolve_agent};
+use crate::jobs::{JobView, ensure_agent_active, resolve_agent};
 use crate::json::ApiJson;
 use crate::list_query::{
-    ApiQuery, SortOrder, TabCount, check_period, check_window, parse_list, parse_search,
-    parse_time, split_list,
+    ApiQuery, SortOrder, TabCount, check_period, check_window, encode_cursor, parse_cursor,
+    parse_list, parse_search, split_list,
 };
 use crate::server::AppState;
 use crate::validation::Reason;
+use crate::values::{parse_id, parse_optional_id, parse_time};
 
 /// How long a manual run waits in the queue for its agent.
 const MANUAL_RUN_LIFETIME: time::Duration = time::Duration::hours(1);
@@ -202,13 +204,9 @@ pub async fn list_jobs(
 ) -> Result<Json<JobListResponse>, ApiError> {
     context.authorize(Operation::JobsRead)?;
     let filter = JobFilter {
-        plan_ids: parse_ids(query.plan_id.as_deref(), "plan_id", PlanId::from_uuid)?,
-        repository_ids: parse_ids(
-            query.repository_id.as_deref(),
-            "repository_id",
-            RepositoryId::from_uuid,
-        )?,
-        agent_ids: parse_ids(query.agent_id.as_deref(), "agent_id", AgentId::from_uuid)?,
+        plan_ids: parse_ids("plan_id", query.plan_id.as_deref())?,
+        repository_ids: parse_ids("repository_id", query.repository_id.as_deref())?,
+        agent_ids: parse_ids("agent_id", query.agent_id.as_deref())?,
         kinds: parse_list("kind", query.kind.as_deref(), JobKind::parse)?,
         status: query.status,
         group: query.group.map(JobGroup::from),
@@ -221,10 +219,8 @@ pub async fn list_jobs(
     let order = query.order.unwrap_or_default();
     let default_order = sort == JobSort::Created && order.descending();
     check_window(query.cursor.as_deref(), query.offset, default_order)?;
-    let window = match query.cursor.as_deref() {
-        Some(cursor) => JobWindow::After(decode_cursor(cursor).map_err(|cause| {
-            ApiError::invalid_field_cause("cursor", Reason::InvalidFormat, cause)
-        })?),
+    let window = match parse_cursor(query.cursor.as_deref())? {
+        Some((created_at, id)) => JobWindow::After(JobCursor { created_at, id }),
         None => JobWindow::Offset(query.offset.unwrap_or(0)),
     };
     let page = JobQuery {
@@ -253,12 +249,10 @@ pub async fn list_jobs(
         .await?;
     let next_cursor = (result.has_more && default_order && query.offset.is_none())
         .then(|| {
-            result.jobs.last().map(|detail| {
-                encode_cursor(JobCursor {
-                    created_at: detail.job.created_at,
-                    id: detail.job.id,
-                })
-            })
+            result
+                .jobs
+                .last()
+                .map(|detail| encode_cursor(detail.job.created_at, detail.job.id))
         })
         .flatten();
     let items = result.jobs.iter().map(JobView::from).collect();
@@ -297,7 +291,7 @@ pub async fn cancel_job(
     ApiPath(id): ApiPath<String>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::JobsWrite)?;
-    let job_id = parse_job_id(&id)?;
+    let job_id = parse_id::<JobId>("id", &id)?;
     let now = state.auth().clock.now();
     let mut tx = state.db().begin_tenant(context.tenant_id).await?;
     let Some(job) = job_repo::get_for_update(&mut tx, job_id).await? else {
@@ -386,7 +380,7 @@ pub async fn run_plan(
     ApiPath(id): ApiPath<String>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::PlansWrite)?;
-    let plan_id = crate::plans::parse_plan_id(&id)?;
+    let plan_id = parse_id::<PlanId>("id", &id)?;
     let now = state.auth().clock.now();
     let job_id = JobId::new();
     let created_by = crate::secrets::actor_user(&context.actor);
@@ -497,20 +491,8 @@ pub async fn unlock_all_repository(
     ApiJson(body): ApiJson<UnlockAllRequest>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::RepositoriesWrite)?;
-    let repository_id = crate::repositories::parse_repository_id(&id)?;
-    let explicit_agent =
-        match body.agent_id.as_deref().map(str::trim) {
-            None | Some("") => None,
-            Some(value) => Some(Uuid::parse_str(value).map(AgentId::from_uuid).map_err(
-                |error| {
-                    ApiError::invalid_field_cause(
-                        "agent_id",
-                        Reason::InvalidFormat,
-                        error.to_string(),
-                    )
-                },
-            )?),
-        };
+    let repository_id = parse_id::<RepositoryId>("id", &id)?;
+    let explicit_agent = parse_optional_id::<AgentId>("agent_id", body.agent_id.as_deref())?;
     let now = state.auth().clock.now();
     let job_id = JobId::new();
     let created_by = crate::secrets::actor_user(&context.actor);
@@ -569,40 +551,12 @@ pub async fn unlock_all_repository(
     Ok((StatusCode::ACCEPTED, Json(JobView::from(&detail))))
 }
 
-fn parse_ids<T>(
-    value: Option<&str>,
-    field: &'static str,
-    wrap: fn(Uuid) -> T,
-) -> Result<Vec<T>, ApiError> {
+fn parse_ids<T>(field: &str, value: Option<&str>) -> Result<Vec<T>, ApiError>
+where
+    T: FromStr<Err = uuid::Error>,
+{
     split_list(field, value)?
         .iter()
-        .map(|item| {
-            Uuid::parse_str(item).map(wrap).map_err(|error| {
-                ApiError::invalid_field_cause(field, Reason::InvalidFormat, error.to_string())
-            })
-        })
+        .map(|item| parse_id(field, item))
         .collect()
-}
-
-fn encode_cursor(cursor: JobCursor) -> String {
-    format!("{};{}", cursor.created_at.unix_timestamp_nanos(), cursor.id)
-}
-
-fn decode_cursor(value: &str) -> Result<JobCursor, String> {
-    let (time, id) = value
-        .split_once(';')
-        .ok_or_else(|| "the cursor holds no `;`".to_owned())?;
-    let nanos: i128 = time
-        .parse()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    let created_at = time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
-        .map_err(|error| error.to_string())?;
-    if !(1970..=9999).contains(&created_at.year()) {
-        return Err("the time of the cursor is outside the supported range".to_owned());
-    }
-    let id = id.parse().map_err(|error: uuid::Error| error.to_string())?;
-    Ok(JobCursor {
-        created_at,
-        id: JobId::from_uuid(id),
-    })
 }

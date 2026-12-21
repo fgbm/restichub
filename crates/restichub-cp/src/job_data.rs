@@ -25,7 +25,6 @@ use restichub_proto::agent::v1::{
 use time::OffsetDateTime;
 
 use crate::browse;
-use crate::jobs::parse_job_id_value;
 use crate::log_store::{DatabaseLogStore, LogStore, MAX_CHUNK_BYTES, lines_of};
 use crate::progress_throttle::Admit;
 use crate::refusal_audit::{self, MessageRefusal};
@@ -46,7 +45,7 @@ pub async fn handle_progress(
     agent: AgentId,
     progress: &StepProgress,
 ) {
-    let Some(job_id) = parse_job_id_value(&progress.job_id) else {
+    let Ok(job_id) = progress.job_id.parse::<JobId>() else {
         return;
     };
     if refused_before(state, agent, job_id) {
@@ -183,7 +182,7 @@ pub async fn handle_step_result(
     agent: AgentId,
     result: &StepResult,
 ) -> WriteOutcome {
-    let Some(job_id) = parse_job_id_value(&result.job_id) else {
+    let Ok(job_id) = result.job_id.parse::<JobId>() else {
         return WriteOutcome::Ignored;
     };
     if refused_before(state, agent, job_id) {
@@ -285,7 +284,7 @@ pub async fn handle_log_chunk(
     agent: AgentId,
     chunk: &LogChunk,
 ) -> ChunkOutcome {
-    let Some(job_id) = parse_job_id_value(&chunk.job_id) else {
+    let Ok(job_id) = chunk.job_id.parse::<JobId>() else {
         return ChunkOutcome::Refused(ChunkRefusal::Malformed);
     };
     if refused_before(state, agent, job_id) {
@@ -329,7 +328,7 @@ pub async fn handle_job_result_data(
     agent: AgentId,
     result: &JobResult,
 ) -> WriteOutcome {
-    let Some(job_id) = parse_job_id_value(&result.job_id) else {
+    let Ok(job_id) = result.job_id.parse::<JobId>() else {
         return WriteOutcome::Ignored;
     };
     if refused_before(state, agent, job_id) {

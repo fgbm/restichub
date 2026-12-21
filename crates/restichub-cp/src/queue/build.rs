@@ -20,9 +20,10 @@ use restichub_proto::agent::v1::{
 };
 use time::OffsetDateTime;
 
+use crate::clock::timestamp;
 use crate::delivery::DeliveryError;
 use crate::job_result_params::IncompatibleParams;
-use crate::jobs::{delivered_secrets, repository_access, timestamp};
+use crate::jobs::{delivered_secrets, repository_access};
 use crate::profiles::{compiler_profile_from_row, target_facts_with};
 use crate::server::AppState;
 

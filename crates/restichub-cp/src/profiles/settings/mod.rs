@@ -29,12 +29,11 @@ use restichub_db::{ProfileId, UserId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::error::ApiError;
 use crate::parameters::{self, ParameterDef, ParameterDefRequest, ParameterDefView};
 use crate::scripts::{EnvKind, ScriptDef};
-use crate::validation::Reason;
+use crate::values::format_time;
 
 /// Limit in characters of one exclude, exclude file or tag.
 pub const MAX_PATTERN: usize = 4096;
@@ -696,20 +695,6 @@ fn compiler_retention(retention: &Retention) -> CompilerRetention {
             paths: retention.filter.paths.clone(),
         },
     }
-}
-
-/// The identifier of a profile from a path parameter.
-pub fn parse_profile_id(value: &str) -> Result<ProfileId, ApiError> {
-    Uuid::parse_str(value)
-        .map(ProfileId::from_uuid)
-        .map_err(|error| {
-            ApiError::invalid_field_cause("id", Reason::InvalidFormat, error.to_string())
-        })
-}
-
-fn format_time(value: time::OffsetDateTime) -> String {
-    use time::format_description::well_known::Rfc3339;
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
 }
 
 #[cfg(test)]
