@@ -80,6 +80,16 @@ async fn adr_0023_a_bad_query_parameter_gives_a_problem_on_every_route() {
             "query",
         ),
         (
+            format!("/api/v1/repositories/{repository}/snapshots?job=x"),
+            &admin,
+            "job",
+        ),
+        (
+            format!("/api/v1/repositories/{repository}/ls?job=x"),
+            &admin,
+            "job",
+        ),
+        (
             format!("/api/v1/repositories/{repository}/ls?job={job}&colour=red"),
             &admin,
             "query",
