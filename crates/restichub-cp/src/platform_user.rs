@@ -15,7 +15,7 @@ use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
 use crate::password;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::users::ResetPasswordRequest;
 use crate::validation;
 use crate::values::{format_time, parse_id};

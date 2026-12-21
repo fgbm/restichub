@@ -850,7 +850,7 @@ async fn an_x_forwarded_for_header_does_not_change_the_source_ip() {
     // The state trusts the peer address, so the web origin would read the header.
     let (state, _ca) = pki_state(db.database()).await;
     let state = state.with_trusted_proxies(
-        restichub_cp::client_ip::TrustedProxies::parse(["203.0.113.7"]).expect("a network"),
+        restichub_cp::trusted_proxies::TrustedProxies::parse(["203.0.113.7"]).expect("a network"),
     );
     let agent = agent_router(state.clone());
     let app = api_router(state);

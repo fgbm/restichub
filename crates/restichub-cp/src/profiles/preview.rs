@@ -24,7 +24,7 @@ use crate::error::ApiError;
 use crate::json::ApiJson;
 use crate::parameters::{ParameterDef, ParameterDefRequest, ParameterDefView};
 use crate::scripts::ScriptDef;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::parse_id;
 

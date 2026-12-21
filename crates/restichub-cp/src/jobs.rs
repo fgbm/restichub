@@ -64,7 +64,7 @@ use crate::json::ApiJson;
 use crate::queue::retry;
 use crate::refusal_audit::{self, MessageRefusal};
 use crate::repositories::stored_location;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::{format_time, parse_id, parse_optional_id};
 
@@ -483,7 +483,7 @@ pub async fn handle_job_ack(state: &AppState, tenant: TenantId, agent: AgentId, 
             ControlMessage {
                 payload: Some(control_message::Payload::CancelJob(CancelJob {
                     job_id: job_id.to_string(),
-                    grace_period_seconds: crate::job_api::CANCEL_GRACE_SECONDS,
+                    grace_period_seconds: crate::agent_stream::registry::CANCEL_GRACE_SECONDS,
                 })),
             },
         );

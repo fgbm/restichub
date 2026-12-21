@@ -42,7 +42,7 @@ use crate::error::{ApiError, map_write_error};
 use crate::jobs::{JobView, ensure_agent_active, resolve_agent};
 use crate::json::ApiJson;
 use crate::list_query::ApiQuery;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::{format_time, parse_id, parse_optional_id, parse_time};
 

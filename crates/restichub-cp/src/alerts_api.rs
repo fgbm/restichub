@@ -20,7 +20,7 @@ use crate::json::ApiJson;
 use crate::list_query::{
     ApiQuery, TabCount, check_window, encode_cursor, parse_cursor, parse_list, parse_search,
 };
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::format_time;
 

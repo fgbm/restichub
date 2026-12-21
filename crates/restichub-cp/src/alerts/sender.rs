@@ -15,7 +15,7 @@ pub struct Sender {
     settings: Arc<AlertsSettings>,
     tls: Arc<ClientConfig>,
     resolver: Arc<dyn Resolver>,
-    events: Option<Arc<crate::events::EventBus>>,
+    events: Option<Arc<crate::events::bus::EventBus>>,
 }
 
 impl std::fmt::Debug for Sender {
@@ -47,12 +47,12 @@ impl Sender {
     }
 
     /// Sets the bus that announces an opened or a resolved alert to the web UI.
-    pub fn with_events(mut self, events: Arc<crate::events::EventBus>) -> Self {
+    pub fn with_events(mut self, events: Arc<crate::events::bus::EventBus>) -> Self {
         self.events = Some(events);
         self
     }
 
-    pub fn events(&self) -> Option<&crate::events::EventBus> {
+    pub fn events(&self) -> Option<&crate::events::bus::EventBus> {
         self.events.as_deref()
     }
 

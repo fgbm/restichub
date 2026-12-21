@@ -8,7 +8,7 @@ use ipnet::IpNet;
 use restichub_secrets::{EnvReader, SecretString, read_secret};
 use serde::Deserialize;
 
-use crate::config::ConfigError;
+use crate::config::error::ConfigError;
 
 use super::text::Language;
 
@@ -258,7 +258,8 @@ fn webhook_settings(
 ) -> Result<WebhookSettings, ConfigError> {
     let section = section.cloned().unwrap_or_default();
     let allow_http =
-        crate::config::boolean(env, WEBHOOK_ALLOW_HTTP_ENV, section.allow_http)?.unwrap_or(false);
+        crate::config::error::boolean(env, WEBHOOK_ALLOW_HTTP_ENV, section.allow_http)?
+            .unwrap_or(false);
     let entries: Vec<String> = match env.get(WEBHOOK_ALLOW_NETWORKS_ENV) {
         Some(value) => value
             .split(',')

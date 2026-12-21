@@ -47,7 +47,7 @@ use crate::error::{ApiError, map_write_error};
 use crate::json::ApiJson;
 use crate::list_query::{ApiQuery, encode_cursor, parse_cursor};
 use crate::secrets::actor_user;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::parse_id;
 

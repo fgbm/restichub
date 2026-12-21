@@ -29,7 +29,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::clock::Clock;
-use crate::queue::AgentView;
+use crate::queue::agent_view::AgentView;
 use crate::supervisor::Supervisor;
 use sender::Sender;
 

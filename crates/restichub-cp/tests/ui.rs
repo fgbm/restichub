@@ -9,7 +9,8 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use restichub_cp::server::{AppState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::AppState;
 use restichub_db::{Database, DatabaseConfig};
 use tower::ServiceExt;
 

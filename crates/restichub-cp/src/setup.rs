@@ -32,7 +32,7 @@ use crate::error::{ApiError, map_write_error};
 use crate::json::ApiJson;
 use crate::password;
 use crate::rate_limit;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::token;
 use crate::validation;
 use crate::views::UserView;

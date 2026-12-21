@@ -8,7 +8,8 @@ mod common;
 use alert_support::{finish_job, judged_view, local_sender, scoped, set_last_seen};
 use axum::http::StatusCode;
 use restichub_cp::config::TenancyConfig;
-use restichub_cp::server::{AppState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::AppState;
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
 

@@ -16,7 +16,8 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use restichub_cp::clock::Clock;
 use restichub_cp::config::{AuthConfig, TenancyConfig};
-use restichub_cp::server::{AppState, AuthState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::{AppState, AuthState};
 use restichub_db::test_util::{TestDatabase, test_database};
 use restichub_db::{
     Database, PLATFORM_TENANT_ID, Role, TenantId, TenantStatus, api_tokens, memberships, sessions,

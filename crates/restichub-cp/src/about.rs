@@ -16,7 +16,7 @@ use utoipa::ToSchema;
 use crate::context::{Operation, RequestContext};
 use crate::environment::{self, EnvironmentView};
 use crate::error::{ApiError, cause_chain};
-use crate::server::AppState;
+use crate::state::AppState;
 
 /// The wire protocol version that the control plane speaks.
 #[derive(Debug, Serialize, ToSchema)]

@@ -22,7 +22,7 @@ use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::values::{format_time, parse_id};
 
 /// Stores the facts of the last hello of an agent for the diagnostics, the Hosts screen, the

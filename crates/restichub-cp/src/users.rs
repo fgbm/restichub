@@ -24,7 +24,7 @@ use crate::context::{Operation, RequestContext, allowed_role, ensure_target_not_
 use crate::error::{ApiError, ErrorCode};
 use crate::json::ApiJson;
 use crate::password;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation;
 use crate::values::{format_time, parse_id};
 use crate::views::UserView;

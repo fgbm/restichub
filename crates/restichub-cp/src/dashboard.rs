@@ -8,14 +8,15 @@
 //! (`agents.stream_id`, ADR-0044). The test reads the database, not the stream registry of one
 //! instance, so each instance answers alike.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+pub mod cache;
+
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
 use restichub_db::alerts as alerts_repo;
 use restichub_db::dashboard as repo;
-use restichub_db::{AgentStatus, JobKind, JobStatus, TenantId};
+use restichub_db::{AgentStatus, JobKind, JobStatus};
 use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
@@ -24,8 +25,11 @@ use crate::alerts::rpo::{self, RpoState};
 use crate::alerts_api::{AlertView, views};
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::values::format_time;
+
+pub use cache::DashboardCache;
+use cache::{Facts, Lookup};
 
 /// The open stream counts only within this time after `last_seen_at`: an instance that crashed
 /// cannot clear the streams it held. The agent streams flush `last_seen_at` every 30 seconds, so
@@ -34,10 +38,6 @@ pub const ONLINE_WINDOW: Duration = Duration::seconds(90);
 
 /// Failed jobs older than this stay out of the list.
 const FAILED_WINDOW: Duration = Duration::days(7);
-
-/// The time for which the database facts of a tenant are reused. A page that refreshes often
-/// then costs one read of the plans and jobs for each period, not for each request.
-pub const FACTS_TTL: Duration = Duration::seconds(15);
 
 const FAILED_JOBS: i64 = 10;
 const OPEN_ALERTS: usize = 10;
@@ -149,88 +149,6 @@ pub struct DashboardResponse {
     pub repositories: Vec<DashboardRepository>,
     pub failed_jobs: Vec<DashboardFailedJob>,
     pub alerts: DashboardAlerts,
-}
-
-/// What the overview reads from the database.
-struct Facts {
-    agents: Vec<repo::AgentFacts>,
-    plans: Vec<repo::RpoPlan>,
-    repositories: Vec<repo::RepositoryLockFacts>,
-    failed: Vec<repo::FailedJob>,
-    open_total: i64,
-    newest: Vec<restichub_db::alerts::Alert>,
-}
-
-/// The last facts of each tenant. The cache keeps one entry for each tenant; a request after the
-/// time-to-live replaces it.
-#[derive(Debug)]
-pub struct DashboardCache {
-    ttl: Duration,
-    entries: Mutex<HashMap<TenantId, Entry>>,
-}
-
-/// `version` grows at each `forget`, so facts read before a `forget` never go into the cache.
-#[derive(Debug, Default)]
-struct Entry {
-    version: u64,
-    facts: Option<(OffsetDateTime, Arc<Facts>)>,
-}
-
-enum Lookup {
-    Hit(Arc<Facts>),
-    /// Carries the version that the `put` of the fresh facts must still find.
-    Miss(u64),
-}
-
-impl std::fmt::Debug for Facts {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("Facts").finish_non_exhaustive()
-    }
-}
-
-impl DashboardCache {
-    pub fn new(ttl: Duration) -> Self {
-        Self {
-            ttl,
-            entries: Mutex::new(HashMap::new()),
-        }
-    }
-
-    fn get(&self, tenant: TenantId, now: OffsetDateTime) -> Lookup {
-        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(entry) = entries.get(&tenant) else {
-            return Lookup::Miss(0);
-        };
-        match &entry.facts {
-            Some((taken, facts)) if now >= *taken && now - *taken < self.ttl => {
-                Lookup::Hit(Arc::clone(facts))
-            }
-            _ => Lookup::Miss(entry.version),
-        }
-    }
-
-    fn put(&self, tenant: TenantId, version: u64, now: OffsetDateTime, facts: Arc<Facts>) {
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = entries.entry(tenant).or_default();
-        if entry.version == version {
-            entry.facts = Some((now, facts));
-        }
-    }
-
-    /// Drops the facts of a tenant, so the next read on this instance shows a host state change at
-    /// once. Another instance shows it after its time-to-live.
-    pub fn forget(&self, tenant: TenantId) {
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = entries.entry(tenant).or_default();
-        entry.version += 1;
-        entry.facts = None;
-    }
-}
-
-impl Default for DashboardCache {
-    fn default() -> Self {
-        Self::new(FACTS_TTL)
-    }
 }
 
 /// Reads the overview of the tenant.
@@ -402,39 +320,4 @@ pub async fn dashboard(
             items: views(&state, newest),
         },
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn facts() -> Arc<Facts> {
-        Arc::new(Facts {
-            agents: Vec::new(),
-            plans: Vec::new(),
-            repositories: Vec::new(),
-            failed: Vec::new(),
-            open_total: 0,
-            newest: Vec::new(),
-        })
-    }
-
-    #[test]
-    fn ac_mn_09_a_forget_during_a_miss_keeps_the_stale_facts_out_of_the_cache() {
-        let cache = DashboardCache::new(Duration::seconds(15));
-        let tenant = TenantId::new();
-        let now = OffsetDateTime::now_utc();
-        let Lookup::Miss(version) = cache.get(tenant, now) else {
-            panic!("an empty cache must miss");
-        };
-        cache.forget(tenant);
-        cache.put(tenant, version, now, facts());
-        assert!(matches!(cache.get(tenant, now), Lookup::Miss(_)));
-
-        let Lookup::Miss(version) = cache.get(tenant, now) else {
-            panic!("the cache must still miss");
-        };
-        cache.put(tenant, version, now, facts());
-        assert!(matches!(cache.get(tenant, now), Lookup::Hit(_)));
-    }
 }

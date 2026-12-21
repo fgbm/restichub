@@ -10,8 +10,8 @@ use utoipa::ToSchema;
 
 use crate::config::TenancyMode;
 use crate::error::ApiError;
-use crate::server::AppState;
 use crate::setup;
+use crate::state::AppState;
 
 /// The mode and the setup state of the installation.
 #[derive(Debug, Serialize, ToSchema)]

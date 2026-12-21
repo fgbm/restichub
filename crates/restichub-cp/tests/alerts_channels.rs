@@ -17,7 +17,8 @@ use axum::http::StatusCode;
 use restichub_cp::alerts::sender::Sender;
 use restichub_cp::alerts::settings::{AlertsSettings, SmtpSecurity};
 use restichub_cp::config::{AuthConfig, TenancyConfig};
-use restichub_cp::server::{AppState, AuthState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::{AppState, AuthState};
 use restichub_db::test_util::TestDatabase;
 use serde_json::{Value, json};
 

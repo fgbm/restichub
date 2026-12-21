@@ -46,7 +46,8 @@ use crate::client_ip::IgnoreForwarded;
 use crate::config::Config;
 use crate::listener_stats::RefusalReason;
 use crate::pki::IssuedServerCertificate;
-use crate::server::{AppState, BODY_LIMIT};
+use crate::routes::BODY_LIMIT;
+use crate::state::AppState;
 
 /// The TLS handshake of one connection must finish within this time.
 pub const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -159,7 +160,7 @@ pub fn agent_routes(state: AppState) -> tonic::service::Routes {
             "/agent/v1/enroll",
             post(crate::enrollment::enroll).layer(DefaultBodyLimit::max(BODY_LIMIT)),
         )
-        .merge(crate::host_files::agent_listener_routes())
+        .merge(crate::downloads::agent_listener_routes())
         .with_state(state);
     let router = routes.axum_router_mut();
     *router = std::mem::take(router)

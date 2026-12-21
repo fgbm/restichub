@@ -25,10 +25,11 @@ use restichub_proto::agent::v1::{
 use time::OffsetDateTime;
 
 use crate::browse;
+use crate::log_acks::{ChunkOutcome, ChunkRefusal};
 use crate::log_store::{DatabaseLogStore, LogStore, MAX_CHUNK_BYTES, lines_of};
-use crate::progress_throttle::Admit;
+use crate::progress_throttle::{Admit, ProgressUpdate};
 use crate::refusal_audit::{self, MessageRefusal};
-use crate::server::AppState;
+use crate::state::AppState;
 
 const MAX_STEP_ID_LEN: usize = 64;
 const MAX_ERROR_CODE_LEN: usize = 64;
@@ -92,14 +93,6 @@ pub async fn handle_progress(
             });
         }
     }
-}
-
-/// A progress message that waits for its write.
-#[derive(Debug)]
-pub struct ProgressUpdate {
-    tenant: TenantId,
-    agent: AgentId,
-    row: JobProgress,
 }
 
 /// Whether the control plane refused a message for this job and still remembers the refusal, so
@@ -255,26 +248,6 @@ async fn store_steps(
         stored |= marks.store(tx, job.id, now).await?;
     }
     Ok(stored)
-}
-
-/// Why the control plane never stores a log chunk (FR-LG-07).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChunkRefusal {
-    TooLarge,
-    /// The chunk has no valid job, stream, step or sequence.
-    Malformed,
-    /// The job is not a job of this agent, or its log retention is over.
-    UnknownJob,
-}
-
-/// What became of a log chunk (FR-LG-07).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChunkOutcome {
-    Stored,
-    /// The chunk will never be stored, so the agent may drop it.
-    Refused(ChunkRefusal),
-    /// The store failed for now. The agent has to send the chunk again.
-    Failed,
 }
 
 /// Records one log chunk and tells the agent whether it may drop its copy (FR-LG-07).

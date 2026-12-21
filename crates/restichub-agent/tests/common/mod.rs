@@ -24,7 +24,8 @@ use restichub_cp::agent_listener::{
 };
 use restichub_cp::config::{AuthConfig, TenancyConfig};
 use restichub_cp::pki::{CaService, CaStore};
-use restichub_cp::server::{AppState, AuthState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::{AppState, AuthState};
 use restichub_db::test_util::{TestDatabase, test_database};
 use restichub_db::{Database, Role, TenantId, enrollment_tokens, signing, tenants, users};
 use restichub_proto::agent::v1::{

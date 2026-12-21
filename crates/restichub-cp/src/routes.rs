@@ -12,7 +12,19 @@ use utoipa_axum::router::{UtoipaMethodRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 
 use crate::context::{Access, Operation};
-use crate::server::{AppState, BODY_LIMIT, SCRIPT_BODY_LIMIT, SECRET_BODY_LIMIT};
+use crate::state::AppState;
+
+pub const BODY_LIMIT: usize = 16 * 1024;
+/// Largest request body of a secret route.
+///
+/// A secret value holds at most 64 KiB bytes. A request holds at most six of them and the metadata,
+/// so the limit is six values plus 4 KiB.
+pub const SECRET_BODY_LIMIT: usize = 6 * 64 * 1024 + 4 * 1024;
+/// Largest request body of a route that carries scripts (FR-HK-09).
+///
+/// A profile holds at most 1 MiB of script text. The JSON escapes of quotes and line breaks add to
+/// it, so the limit is 3 MiB.
+pub const SCRIPT_BODY_LIMIT: usize = 3 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct Route {
@@ -70,13 +82,13 @@ pub const ROUTES: &[Route] = &[
         method: "get",
         path: "/download/{file}",
         access: Access::Public,
-        handler: || routes!(crate::host_files::download),
+        handler: || routes!(crate::downloads::download),
     },
     Route {
         method: "get",
         path: "/download/restic/{file}",
         access: Access::Public,
-        handler: || routes!(crate::host_files::download_restic),
+        handler: || routes!(crate::downloads::download_restic),
     },
     Route {
         method: "get",

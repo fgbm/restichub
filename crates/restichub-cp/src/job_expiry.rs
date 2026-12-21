@@ -7,7 +7,7 @@
 use restichub_db::{DbError, JobId, TenantId};
 use time::OffsetDateTime;
 
-use crate::server::AppState;
+use crate::state::AppState;
 
 /// Persists the end of an overdue job in its own transaction. `false` when the database took no
 /// write, so the caller shows the end from memory.

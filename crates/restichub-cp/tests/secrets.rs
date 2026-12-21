@@ -13,7 +13,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use restichub_canary_scan::{Canary, Scanner};
 use restichub_cp::delivery::SecretReader;
-use restichub_cp::server::SECRET_BODY_LIMIT;
+use restichub_cp::routes::SECRET_BODY_LIMIT;
 use restichub_db::audit::{AuditAction, AuditFilter, AuditPage, AuditRecord};
 use restichub_db::test_util::TestDatabase;
 use restichub_db::{Database, PLATFORM_TENANT_ID, SecretId, TenantId, audit, delivery, kek};

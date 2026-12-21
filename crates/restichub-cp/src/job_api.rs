@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
 
+use crate::agent_stream::registry::CANCEL_GRACE_SECONDS;
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::{ApiError, map_write_error};
@@ -36,15 +37,12 @@ use crate::list_query::{
     ApiQuery, SortOrder, TabCount, check_period, check_window, encode_cursor, parse_cursor,
     parse_list, parse_search, split_list,
 };
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::{parse_id, parse_optional_id, parse_time};
 
 /// How long a manual run waits in the queue for its agent.
 const MANUAL_RUN_LIFETIME: time::Duration = time::Duration::hours(1);
-
-/// The seconds that the agent waits before it kills the process tree of a cancelled job (FR-AG-10).
-pub(crate) const CANCEL_GRACE_SECONDS: u32 = 30;
 
 /// How long an `unlock_all` job waits in the queue for its agent.
 const UNLOCK_ALL_LIFETIME: time::Duration = time::Duration::hours(1);

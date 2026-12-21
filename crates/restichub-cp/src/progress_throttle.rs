@@ -13,7 +13,16 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use restichub_db::{AgentId, JobId};
+use restichub_db::job_steps::JobProgress;
+use restichub_db::{AgentId, JobId, TenantId};
+
+/// A progress message that waits for its write.
+#[derive(Debug)]
+pub struct ProgressUpdate {
+    pub(crate) tenant: TenantId,
+    pub(crate) agent: AgentId,
+    pub(crate) row: JobProgress,
+}
 
 /// The slot of a job belongs to the agent that owns it, so another agent cannot touch it.
 pub type ProgressKey = (AgentId, JobId);

@@ -12,6 +12,7 @@ on:
       - crates/restichub-agent/**
       - crates/restichub-common/**
       - crates/restichub-cp/src/host_files.rs
+      - crates/restichub-cp/src/downloads.rs
       - crates/restichub-cp/src/agent_listener.rs
       - Cargo.lock
       - packaging/**
