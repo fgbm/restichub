@@ -603,7 +603,7 @@ pub const ROUTES: &[Route] = &[
         path: "/api/v1/repositories/{id}/init",
         access: Access::Protected(Operation::RepositoriesWrite),
         handler: || {
-            routes!(crate::jobs::init_repository)
+            routes!(crate::jobs::repository_jobs::init_repository)
                 .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
         },
     },
@@ -612,7 +612,7 @@ pub const ROUTES: &[Route] = &[
         path: "/api/v1/repositories/{id}/test-access",
         access: Access::Protected(Operation::RepositoriesWrite),
         handler: || {
-            routes!(crate::jobs::test_access_repository)
+            routes!(crate::jobs::repository_jobs::test_access_repository)
                 .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
         },
     },
