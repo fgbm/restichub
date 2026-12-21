@@ -359,6 +359,13 @@ async fn fr_au_01_the_audit_list_names_the_object_and_the_actor_and_searches_the
             "repository",
             uuid::Uuid::now_v7(),
         ),
+        (
+            tenant,
+            Actor::System,
+            AuditAction::PlanUpdate,
+            "plan",
+            uuid::Uuid::now_v7(),
+        ),
         // A record of another tenant that names an object of this tenant gets no name.
         (
             other,
@@ -417,6 +424,7 @@ async fn fr_au_01_the_audit_list_names_the_object_and_the_actor_and_searches_the
         ("web-0", "job_run"),
         ("nightly", "job_run"),
         ("repository_del", "repository_delete"),
+        ("PLAN_UPD", "plan_update"),
     ] {
         let page = get(&app, &viewer, &format!("/api/v1/audit?q={query}")).await;
         assert_eq!(page["total"], 1, "{query}: {page}");

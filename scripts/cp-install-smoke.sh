@@ -31,7 +31,7 @@ config=/etc/restichub
 kek=$config/secrets/restichub_kek
 lock=/run/restichub-install.lock
 # The newest migration. undo_last_migration undoes it, so change the two together.
-schema=60
+schema=63
 old_schema=$((schema - 1))
 sudo=()
 [ "$(id -u)" -eq 0 ] || sudo=(sudo)
@@ -194,9 +194,10 @@ create_admin() {
     -d "{\"setup_token\":\"$token\",\"username\":\"smoke\",\"password\":\"smoke-password-1\",\"display_name\":\"Smoke\"}" >/dev/null
   [ "$(sql 'SELECT count(*) FROM users')" -gt 0 ] || fail "the setup made no user"
 }
-# A real migration for the next run: the migrate service applies the newest one again.
+# A real migration for the next run: the migrate service applies the newest one again. Migration 0063
+# only replaces a function, so its record is all that there is to undo.
 undo_last_migration() {
-  sql "ALTER TABLE agents DROP COLUMN update_request_id, DROP COLUMN update_started_at, DROP COLUMN update_status; DELETE FROM _sqlx_migrations WHERE version = $schema"
+  sql "DELETE FROM _sqlx_migrations WHERE version = $schema"
   [ "$(sql 'SELECT max(version) FROM _sqlx_migrations WHERE success')" = "$old_schema" ] || fail "the schema is not $old_schema"
 }
 # Runs the indented commands of ROLLBACK.txt of the newest backup, as an operator would.

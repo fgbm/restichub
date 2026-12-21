@@ -33,7 +33,10 @@ const PREPARED: &str = "dispatch_pass";
 const WAITING_INDEXES: [&str; 2] = ["jobs_waiting_idx", "jobs_in_flight_idx"];
 
 /// Writes the history and the due jobs of the tenant, and returns the agent that owns them.
-async fn seed_queue(db: &Database, tenant: TenantId) -> Result<Uuid, Box<dyn std::error::Error>> {
+pub(super) async fn seed_queue(
+    db: &Database,
+    tenant: TenantId,
+) -> Result<Uuid, Box<dyn std::error::Error>> {
     let mut tx = db.begin_tenant(tenant).await?;
     let agent: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE tenant_id = $1")
         .bind(tenant)

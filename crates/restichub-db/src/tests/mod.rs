@@ -16,6 +16,7 @@ mod parameters;
 mod plans;
 mod profiles;
 mod queue_plan;
+mod read_plan;
 mod repositories;
 mod restore;
 mod rls;

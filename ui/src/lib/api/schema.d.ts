@@ -1958,6 +1958,9 @@ export interface components {
          * @example profile_create
          * @example profile_update
          * @example profile_delete
+         * @example plan_create
+         * @example plan_update
+         * @example plan_delete
          * @example signing_key_rotate
          * @example signing_key_retire
          * @example signing_key_compromise

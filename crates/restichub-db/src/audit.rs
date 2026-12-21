@@ -257,80 +257,10 @@ impl AuditAction {
 
     /// `None` on an unknown string.
     pub fn parse(value: &str) -> Option<Self> {
-        let action = match value {
-            "sign_in" => Self::SignIn,
-            "sign_in_failed" => Self::SignInFailed,
-            "sign_out" => Self::SignOut,
-            "session_switch" => Self::SessionSwitch,
-            "config_create" => Self::ConfigCreate,
-            "config_update" => Self::ConfigUpdate,
-            "config_delete" => Self::ConfigDelete,
-            "job_run" => Self::JobRun,
-            "job_cancel" => Self::JobCancel,
-            "job_dead_letter" => Self::JobDeadLetter,
-            "restore_start" => Self::RestoreStart,
-            "browse_start" => Self::BrowseStart,
-            "secret_delivered" => Self::SecretDelivered,
-            "agent_enroll" => Self::AgentEnroll,
-            "agent_revoke" => Self::AgentRevoke,
-            "agent_certificate_rotate" => Self::AgentCertificateRotate,
-            "agent_superseded_certificate_used" => Self::AgentSupersededCertificateUsed,
-            "agent_update" => Self::AgentUpdate,
-            "agent_reenroll" => Self::AgentReenroll,
-            "agent_replace" => Self::AgentReplace,
-            "remote_install" => Self::RemoteInstall,
-            "tenant_create" => Self::TenantCreate,
-            "tenant_suspend" => Self::TenantSuspend,
-            "tenant_resume" => Self::TenantResume,
-            "tenant_delete" => Self::TenantDelete,
-            "user_create" => Self::UserCreate,
-            "user_update" => Self::UserUpdate,
-            "user_delete" => Self::UserDelete,
-            "api_token_create" => Self::ApiTokenCreate,
-            "api_token_revoke" => Self::ApiTokenRevoke,
-            "enrollment_token_create" => Self::EnrollmentTokenCreate,
-            "enrollment_token_revoke" => Self::EnrollmentTokenRevoke,
-            "enrollment_token_use" => Self::EnrollmentTokenUse,
-            "enrollment_token_refuse" => Self::EnrollmentTokenRefuse,
-            "secret_create" => Self::SecretCreate,
-            "secret_replace" => Self::SecretReplace,
-            "secret_delete" => Self::SecretDelete,
-            "repository_create" => Self::RepositoryCreate,
-            "repository_update" => Self::RepositoryUpdate,
-            "repository_delete" => Self::RepositoryDelete,
-            "repository_unlock_all" => Self::RepositoryUnlockAll,
-            "profile_create" => Self::ProfileCreate,
-            "profile_update" => Self::ProfileUpdate,
-            "profile_delete" => Self::ProfileDelete,
-            "plan_create" => Self::PlanCreate,
-            "plan_update" => Self::PlanUpdate,
-            "plan_delete" => Self::PlanDelete,
-            "signing_key_rotate" => Self::SigningKeyRotate,
-            "signing_key_retire" => Self::SigningKeyRetire,
-            "signing_key_compromise" => Self::SigningKeyCompromise,
-            "job_resigned" => Self::JobResigned,
-            "channel_create" => Self::ChannelCreate,
-            "channel_update" => Self::ChannelUpdate,
-            "channel_delete" => Self::ChannelDelete,
-            "alert_rule_update" => Self::AlertRuleUpdate,
-            "host_installation_update" => Self::HostInstallationUpdate,
-            "alert_sent" => Self::AlertSent,
-            "script_template_create" => Self::ScriptTemplateCreate,
-            "script_template_update" => Self::ScriptTemplateUpdate,
-            "script_template_delete" => Self::ScriptTemplateDelete,
-            "job_template_create" => Self::JobTemplateCreate,
-            "job_template_update" => Self::JobTemplateUpdate,
-            "job_template_delete" => Self::JobTemplateDelete,
-            "script_run" => Self::ScriptRun,
-            "profile_hooks_removed" => Self::ProfileHooksRemoved,
-            "job_rejected" => Self::JobRejected,
-            "agent_message_refused" => Self::AgentMessageRefused,
-            "agent_parameters_update" => Self::AgentParametersUpdate,
-            "schedule_failed" => Self::ScheduleFailed,
-            "schedule_recovered" => Self::ScheduleRecovered,
-            _ => return None,
-        };
-        Some(action)
+        Self::known()
+            .iter()
+            .find(|action| action.as_str() == value)
+            .cloned()
     }
 
     /// Keeps an unknown string.
@@ -338,8 +268,8 @@ impl AuditAction {
         Self::parse(&value).unwrap_or(Self::Unknown(value))
     }
 
-    /// The list is in the stored order and excludes [`AuditAction::Unknown`]. The OpenAPI schema and
-    /// the audit query use it.
+    /// Every action except [`AuditAction::Unknown`]. An action that is not here reads back as
+    /// unknown, and the audit search does not find it.
     pub fn known() -> &'static [Self] {
         &[
             Self::SignIn,
@@ -386,6 +316,9 @@ impl AuditAction {
             Self::ProfileCreate,
             Self::ProfileUpdate,
             Self::ProfileDelete,
+            Self::PlanCreate,
+            Self::PlanUpdate,
+            Self::PlanDelete,
             Self::SigningKeyRotate,
             Self::SigningKeyRetire,
             Self::SigningKeyCompromise,
