@@ -18,7 +18,7 @@ use restichub_proto::agent::v1::{CertificateIssued, CertificateRejectReason};
 use time::OffsetDateTime;
 
 use crate::pki::CaError;
-use crate::server::AppState;
+use crate::state::AppState;
 
 /// The largest accepted certificate signing request. A request for a P-256 key is far smaller.
 pub const MAX_CSR_BYTES: usize = 4096;

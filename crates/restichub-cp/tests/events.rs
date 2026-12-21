@@ -12,7 +12,8 @@ use common::{create_tenant_with_key, request, seed_session, send, send_response,
 use http_body_util::BodyExt;
 use restichub_cp::config::TenancyConfig;
 use restichub_cp::events::EventLimits;
-use restichub_cp::server::{AppState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::AppState;
 use restichub_db::{AgentId, JobId, JobStatus};
 
 const WAIT: Duration = Duration::from_secs(5);

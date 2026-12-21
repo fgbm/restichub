@@ -24,7 +24,7 @@ use restichub_db::{
 
 use crate::client_ip::ClientIp;
 use crate::error::ApiError;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::token;
 
 /// The authorization table gives the minimum role that each operation needs (ADR-0023, section

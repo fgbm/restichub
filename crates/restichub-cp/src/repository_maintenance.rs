@@ -27,7 +27,7 @@ use crate::maintenance_scheduler::{DEFAULT_TIME_ZONE, default_cron};
 use crate::plans::next_run_at;
 use crate::schedule::{Schedule, ScheduleError};
 use crate::schedule_failure::ScheduleFailureView;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::{format_time, parse_id};
 

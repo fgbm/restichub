@@ -12,7 +12,8 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use restichub_cp::audit::AuditService;
 use restichub_cp::config::TenancyConfig;
-use restichub_cp::server::{AppState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::AppState;
 use restichub_db::audit::{self, Actor, AuditAction, AuditEvent, AuditFilter, AuditPage};
 use restichub_db::test_util::{TestDatabase, test_database};
 use restichub_db::{

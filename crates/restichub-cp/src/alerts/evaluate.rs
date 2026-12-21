@@ -19,7 +19,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::message::{MAX_TEXT_CHARS, scrub};
 use super::rpo::{self, RpoState};
-use crate::queue::AgentView;
+use crate::queue::agent_view::AgentView;
 use crate::values::format_time;
 
 /// The statement limit of one evaluation. The pass reads the job history of the whole look-back

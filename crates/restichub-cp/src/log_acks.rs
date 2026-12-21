@@ -15,14 +15,32 @@ use std::collections::{HashMap, HashSet};
 use restichub_proto::agent::v1::{ControlMessage, LogAck, LogChunk, LogStreamAck, control_message};
 use tokio::sync::mpsc;
 
-use crate::job_data::ChunkOutcome;
-
 /// The most jobs with a failed log write that one connection remembers. Past it the connection
 /// stops all acknowledgements, so no later acknowledgement can cover a chunk that was not stored.
 const MAX_FAILED_JOBS: usize = 1024;
 
 /// The most jobs with a waiting acknowledgement. A job past the bound waits for a later chunk.
 const MAX_WAITING_JOBS: usize = 1024;
+
+/// Why the control plane never stores a log chunk (FR-LG-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChunkRefusal {
+    TooLarge,
+    /// The chunk has no valid job, stream, step or sequence.
+    Malformed,
+    /// The job is not a job of this agent, or its log retention is over.
+    UnknownJob,
+}
+
+/// What became of a log chunk (FR-LG-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChunkOutcome {
+    Stored,
+    /// The chunk will never be stored, so the agent may drop it.
+    Refused(ChunkRefusal),
+    /// The store failed for now. The agent has to send the chunk again.
+    Failed,
+}
 
 pub(crate) struct LogAcks {
     enabled: bool,
@@ -133,7 +151,6 @@ mod tests {
     use restichub_proto::agent::v1::LogStream;
 
     use super::*;
-    use crate::job_data::ChunkRefusal;
 
     fn chunk(job: &str, sequence: u64) -> LogChunk {
         LogChunk {

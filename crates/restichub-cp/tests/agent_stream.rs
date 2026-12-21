@@ -18,7 +18,7 @@ use restichub_cp::agent_listener::{
     ListenerLimits, der_to_pem, serve_listener, server_cert_sans, tls_config_from_issued,
 };
 use restichub_cp::pki::{CaService, CaStore};
-use restichub_cp::server::AppState;
+use restichub_cp::state::AppState;
 use restichub_db::test_util::TestDatabase;
 use restichub_db::{AgentId, Database, PLATFORM_TENANT_ID, SigningKeyRole, TenantId, signing};
 use restichub_emulator::enroll::{EnrollFacts, EnrollTls, EnrolledIdentity, enroll_tls};

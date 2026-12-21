@@ -21,7 +21,7 @@ use crate::list_query::{
     ApiQuery, FacetValue, SortOrder, check_window, encode_cursor, parse_cursor, parse_list,
     parse_search, split_list,
 };
-use crate::server::AppState;
+use crate::state::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

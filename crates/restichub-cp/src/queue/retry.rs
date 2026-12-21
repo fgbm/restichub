@@ -13,7 +13,7 @@ use restichub_db::{DbError, JobId, JobKind, TenantTx};
 use serde_json::json;
 use time::OffsetDateTime;
 
-use super::QueueConfig;
+use super::config::QueueConfig;
 
 const MAX_RETRY_DELAY: time::Duration = time::Duration::hours(1);
 

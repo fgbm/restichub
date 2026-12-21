@@ -36,7 +36,7 @@ use crate::client_ip::ClientIp;
 use crate::error::ApiError;
 use crate::json::ApiJson;
 use crate::pki::CaError;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::{self, Reason};
 use crate::values::format_time;
 

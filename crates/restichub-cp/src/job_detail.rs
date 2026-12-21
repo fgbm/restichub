@@ -24,7 +24,7 @@ use crate::error::ApiError;
 use crate::jobs::JobView;
 use crate::list_query::ApiQuery;
 use crate::log_store::{DatabaseLogStore, LogStore};
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::{format_time, parse_id};
 

@@ -10,7 +10,7 @@ use restichub_cp::about::about;
 use restichub_cp::context::{Access, Operation, RequestContext, minimum_role};
 use restichub_cp::environment::is_safe_fact;
 use restichub_cp::routes::ROUTES;
-use restichub_cp::server::AppState;
+use restichub_cp::state::AppState;
 use restichub_db::audit::Actor;
 use restichub_db::{PLATFORM_TENANT_ID, Role, api_tokens};
 use serde_json::Value;

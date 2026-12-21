@@ -5,7 +5,8 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use restichub_cp::server::{AppState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::AppState;
 use restichub_cp::supervisor::{Policy, Supervisor};
 use restichub_db::test_util::test_database;
 use std::time::Duration;

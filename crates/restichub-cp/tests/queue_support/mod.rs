@@ -16,7 +16,7 @@ use restichub_cp::clock::ManualClock;
 use restichub_cp::config::{AuthConfig, TenancyConfig};
 use restichub_cp::pki::{CaService, CaStore};
 use restichub_cp::queue::QueueConfig;
-use restichub_cp::server::{AppState, AuthState};
+use restichub_cp::state::{AppState, AuthState};
 use restichub_db::test_util::TestDatabase;
 use restichub_db::{AgentId, PLATFORM_TENANT_ID, SigningKeyRole, TenantId, signing};
 use restichub_emulator::enroll::{EnrollFacts, EnrollTls, EnrolledIdentity, enroll_tls};

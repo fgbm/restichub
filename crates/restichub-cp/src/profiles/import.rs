@@ -7,8 +7,8 @@ use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
 use crate::parameters::ParameterDefView;
+use crate::routes::SCRIPT_BODY_LIMIT;
 use crate::scripts::{EnvKind, ScriptDef};
-use crate::server::SCRIPT_BODY_LIMIT;
 use crate::validation::Reason;
 
 use super::settings::{ValidatedProfile, save_warnings, validate_create};

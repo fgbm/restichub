@@ -16,7 +16,8 @@ use common::{
 use http_body_util::BodyExt;
 use restichub_cp::config::TenancyConfig;
 use restichub_cp::events::EventLimits;
-use restichub_cp::server::{AppState, router};
+use restichub_cp::server::router;
+use restichub_cp::state::AppState;
 use restichub_db::{JobId, memberships};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

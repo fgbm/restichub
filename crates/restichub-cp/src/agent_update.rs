@@ -6,7 +6,7 @@ use crate::{
     context::{Operation, RequestContext},
     error::ApiError,
     json::ApiJson,
-    server::AppState,
+    state::AppState,
 };
 use axum::{extract::State, http::StatusCode};
 use restichub_db::{

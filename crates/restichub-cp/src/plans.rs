@@ -34,7 +34,7 @@ use crate::list_query::{ApiQuery, encode_cursor, parse_cursor};
 use crate::parameters::{self, ParameterValueDef, PlanParameterValueView};
 use crate::schedule::{Schedule, ScheduleError};
 use crate::schedule_failure::ScheduleFailureView;
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::{format_time, parse_id};
 

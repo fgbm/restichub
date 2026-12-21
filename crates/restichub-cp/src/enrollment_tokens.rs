@@ -21,7 +21,7 @@ use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::json::ApiJson;
 use crate::list_query::{ApiQuery, encode_cursor, parse_cursor};
-use crate::server::AppState;
+use crate::state::AppState;
 use crate::token;
 use crate::validation::{self, Reason};
 use crate::values::{format_time, parse_id};

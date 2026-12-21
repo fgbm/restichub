@@ -10,7 +10,7 @@ use restichub_db::{AgentId, DbError, JobId, TenantId, TenantTx};
 use serde_json::{Value, json};
 
 use crate::audit_limit::{Admission, Subject};
-use crate::server::AppState;
+use crate::state::AppState;
 
 /// Why the control plane ignores a message of an agent (AC-PR-05).
 #[derive(Debug, Clone, Copy)]

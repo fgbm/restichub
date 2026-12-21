@@ -13,7 +13,7 @@ use restichub_cp::agent_listener::{
 };
 use restichub_cp::listener_stats::RefusalReason;
 use restichub_cp::pki::CaService;
-use restichub_cp::server::AppState;
+use restichub_cp::state::AppState;
 use restichub_db::test_util::TestDatabase;
 use tokio::io::AsyncReadExt;
 use tokio::sync::oneshot;

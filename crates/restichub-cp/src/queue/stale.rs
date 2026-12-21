@@ -20,7 +20,7 @@ use restichub_proto::agent::v1::{StepResult, StepStatus, step_result};
 use serde_json::json;
 use time::OffsetDateTime;
 
-use crate::server::AppState;
+use crate::state::AppState;
 
 /// How long the control plane waits after it loses an agent that held a lock (FR-SC-06).
 pub const STALE_LOCK_WAIT: time::Duration = time::Duration::minutes(30);
@@ -64,7 +64,8 @@ pub async fn recover_tenant(
     online: &[AgentId],
 ) -> Result<(), DbError> {
     let mut tx = state.db().begin_tenant(tenant).await?;
-    tx.statement_timeout(super::PASS_STATEMENT_TIMEOUT).await?;
+    tx.statement_timeout(super::config::PASS_STATEMENT_TIMEOUT)
+        .await?;
     tx.force_custom_plan().await?;
     if !queue_repo::try_lock_tenant(&mut tx).await? {
         return Ok(());

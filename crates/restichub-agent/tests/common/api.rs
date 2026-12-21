@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use restichub_cp::server::AppState;
+use restichub_cp::state::AppState;
 use restichub_db::{Database, TenantId};
 use time::{Duration, OffsetDateTime};
 

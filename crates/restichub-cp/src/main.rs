@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 use restichub_cp::config::{Cli, Command, Config, MigrationConfig};
-use restichub_cp::server::{self, AppState};
+use restichub_cp::server;
+use restichub_cp::state::AppState;
 use restichub_cp::supervisor::Supervisor;
 use restichub_cp::telemetry;
 use restichub_secrets::{KekConfig, KekProvider, SystemEnv, load_kek_provider};
@@ -169,7 +170,7 @@ async fn serve(cli: Cli) -> anyhow::Result<()> {
         restichub_cp::log_store::RETENTION_INTERVAL,
     );
 
-    let auth = restichub_cp::server::AuthState::new(config.auth.clone());
+    let auth = restichub_cp::state::AuthState::new(config.auth.clone());
     restichub_cp::maintenance::spawn_limiter_sweep(
         &supervisor,
         auth.user_limiter.clone(),

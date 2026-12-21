@@ -8,9 +8,10 @@
 //! Each sample carries the label `tenant` with the tenant identifier. The identifier holds no
 //! personal data, unlike a tenant name.
 
-use std::collections::HashMap;
+pub mod cache;
+
 use std::fmt::Write as _;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::{HeaderValue, header};
@@ -19,51 +20,13 @@ use restichub_db::metrics::{
     self as metrics_repo, DELAY_BUCKETS, DURATION_BUCKETS, MetricsSnapshot,
 };
 use restichub_db::{AgentId, TenantId};
-use time::OffsetDateTime;
 
 use crate::context::{Operation, RequestContext};
 use crate::error::ApiError;
 use crate::listener_stats::{ListenerStats, RefusalReason};
-use crate::server::AppState;
+use crate::state::AppState;
 
 const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
-
-/// How long a snapshot of one tenant is reused. A scrape loop or a hostile client cannot make the
-/// aggregate queries run more often than this.
-pub const SNAPSHOT_TTL: time::Duration = time::Duration::seconds(15);
-
-/// The last snapshot of each tenant. The agent state is not part of it: `agent_up` is read live.
-#[derive(Debug)]
-pub struct SnapshotCache {
-    ttl: time::Duration,
-    entries: Mutex<HashMap<TenantId, (OffsetDateTime, Arc<MetricsSnapshot>)>>,
-}
-
-impl SnapshotCache {
-    pub fn new(ttl: time::Duration) -> Self {
-        Self {
-            ttl,
-            entries: Mutex::new(HashMap::new()),
-        }
-    }
-
-    fn get(&self, tenant: TenantId, now: OffsetDateTime) -> Option<Arc<MetricsSnapshot>> {
-        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        let (taken, snapshot) = entries.get(&tenant)?;
-        (now >= *taken && now - *taken < self.ttl).then(|| Arc::clone(snapshot))
-    }
-
-    fn put(&self, tenant: TenantId, now: OffsetDateTime, snapshot: Arc<MetricsSnapshot>) {
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        entries.insert(tenant, (now, snapshot));
-    }
-}
-
-impl Default for SnapshotCache {
-    fn default() -> Self {
-        Self::new(SNAPSHOT_TTL)
-    }
-}
 
 /// Renders the metrics of the tenant of the credential in the Prometheus text format.
 #[utoipa::path(
