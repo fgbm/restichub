@@ -107,6 +107,19 @@ async fn adr_0023_a_bad_query_parameter_gives_a_problem_on_every_route() {
         ("/api/v1/agents?colour=red".to_owned(), &admin, "query"),
         ("/api/v1/alerts?colour=red".to_owned(), &admin, "query"),
         ("/api/v1/audit?colour=red".to_owned(), &admin, "query"),
+        ("/api/v1/audit?from=yesterday".to_owned(), &admin, "from"),
+        ("/api/v1/audit?action=dance".to_owned(), &admin, "action"),
+        ("/api/v1/audit?object_id=x".to_owned(), &admin, "object_id"),
+        (
+            "/api/v1/audit?actor_type=user&actor_id=x".to_owned(),
+            &admin,
+            "actor_id",
+        ),
+        (
+            "/api/v1/platform/tenants?cursor=-1%3B00000000-0000-0000-0000-000000000000".to_owned(),
+            &platform_admin,
+            "cursor",
+        ),
         (
             "/api/v1/platform/audit?colour=red".to_owned(),
             &platform_admin,

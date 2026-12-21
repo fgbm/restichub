@@ -171,12 +171,12 @@ pub struct TenantAuditParams {
 impl AuditQuery {
     fn filter(&self) -> Result<AuditFilter, ApiError> {
         if self.actor_id.is_some() && self.actor_type.is_none() {
-            return Err(invalid_query("`actor_id` needs `actor_type`"));
+            return Err(invalid_query("actor_type", "`actor_id` needs `actor_type`"));
         }
         let action = match self.action.as_deref() {
             Some(value) => Some(
                 AuditAction::parse(value)
-                    .ok_or_else(|| invalid_query("the action is not known"))?,
+                    .ok_or_else(|| invalid_query("action", "the action is not known"))?,
             ),
             None => None,
         };
@@ -206,7 +206,7 @@ impl AuditQuery {
             return Ok(None);
         };
         let actor = match ActorType::parse(actor_type)
-            .ok_or_else(|| invalid_query("the actor type is not known"))?
+            .ok_or_else(|| invalid_query("actor_type", "the actor type is not known"))?
         {
             ActorType::System => Actor::System,
             ActorType::User => Actor::User(self.actor_id()?),
@@ -223,7 +223,7 @@ impl AuditQuery {
         let id = self
             .actor_id
             .as_deref()
-            .ok_or_else(|| invalid_query("`actor_id` is missing"))?;
+            .ok_or_else(|| invalid_query("actor_id", "`actor_id` is missing"))?;
         parse_id("actor_id", id)
     }
 
@@ -243,8 +243,8 @@ impl AuditQuery {
     }
 }
 
-fn invalid_query(cause: impl Into<String>) -> ApiError {
-    ApiError::invalid_field_cause("query", Reason::InvalidFormat, cause)
+fn invalid_query(field: &str, cause: &str) -> ApiError {
+    ApiError::invalid_field_cause(field, Reason::InvalidFormat, cause)
 }
 
 /// Lists the audit records of one tenant.
