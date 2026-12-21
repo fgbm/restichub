@@ -54,10 +54,13 @@ const TERMINAL: [JobStatus; 4] = [
 /// Reads the aggregates of the tenant of the transaction.
 pub async fn snapshot(tx: &mut TenantTx<'_>) -> Result<MetricsSnapshot, DbError> {
     let last_success = sqlx::query_as::<_, (PlanId, OffsetDateTime)>(
-        "SELECT plan_id, max(finished_at) FROM jobs \
-         WHERE kind = 'backup' AND status = 'succeeded' AND plan_id IS NOT NULL \
-           AND finished_at IS NOT NULL \
-         GROUP BY plan_id ORDER BY plan_id",
+        "SELECT p.id, j.finished_at FROM plans p \
+         CROSS JOIN LATERAL ( \
+             SELECT j.finished_at FROM jobs j \
+             WHERE j.tenant_id = p.tenant_id AND j.plan_id = p.id AND j.kind = 'backup' \
+               AND j.status = 'succeeded' \
+             ORDER BY j.finished_at DESC LIMIT 1) j \
+         ORDER BY p.id",
     )
     .fetch_all(tx.as_conn())
     .await
