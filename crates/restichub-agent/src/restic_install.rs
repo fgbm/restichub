@@ -7,11 +7,12 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-use crate::cli::ResticFileOptions;
+use crate::cli::ResticOptions;
 use crate::http_get::HttpsClient;
 use crate::openpgp::PublicKey;
+use crate::restic_control_plane::ControlPlane;
 use crate::restic_release::{
-    Platform, ReleaseFiles, Source, Supply, is_older, release_key, verify_release,
+    Platform, ReleaseFiles, ResticSource, Source, Supply, is_older, release_key, verify_release,
 };
 use crate::restic_store::{Layout, Record, probe_version};
 
@@ -21,20 +22,25 @@ pub struct Installer<'a> {
     pub platform: Platform,
     pub key: PublicKey,
     pub probe: &'a dyn Fn(&Path) -> Result<String>,
+    pub source: ResticSource,
 }
 
 impl Installer<'static> {
-    /// Uses the paths of this host and the pinned release key (ADR-0038).
+    /// Uses the paths of this host and the pinned release key (ADR-0038). Without `--restic-source`
+    /// the host keeps its source (ADR-0057).
     ///
     /// # Errors
     ///
     /// Returns an error on a platform without a restic build.
-    pub fn host() -> Result<Self> {
+    pub fn host(options: &ResticOptions) -> Result<Self> {
+        let layout = Layout::host();
+        let source = options.source.unwrap_or_else(|| kept_source(&layout));
         Ok(Self {
-            layout: Layout::host(),
+            layout,
             platform: Platform::host()?,
             key: release_key()?,
             probe: &probe_version,
+            source,
         })
     }
 }
@@ -66,7 +72,7 @@ impl Installer<'_> {
                 "the installed restic is not intact; run `restichub-agent restic update`",
             )?;
             println!("restic {} is installed", record.version);
-            return Ok(record);
+            return self.layout.keep_source(record, self.source);
         }
         self.update(supply).await
     }
@@ -95,11 +101,11 @@ impl Installer<'_> {
     /// Returns an error when no release passes the download and the checks, or when the release is
     /// a downgrade that is not allowed. The old binary stays in place then.
     pub async fn update_with(&self, supply: &Supply, allow_downgrade: bool) -> Result<Record> {
-        let record = if matches!(supply, Supply::Files { .. }) {
-            let files = supply.fetch(self.platform).await?;
-            self.install_files(&files, allow_downgrade)?
-        } else {
+        let record = if matches!(supply, Supply::Download { .. }) {
             self.update_from_download(supply, allow_downgrade).await?
+        } else {
+            let files = supply.fetch(self.platform, &self.key).await?;
+            self.install_files(&files, allow_downgrade)?
         };
         println!(
             "restic {} is installed at {}",
@@ -151,7 +157,7 @@ impl Installer<'_> {
             return Ok(record);
         }
         bail!(
-            "no restic release could be installed:\n  {}\nTo install from files, give --restic-archive, --restic-sums and --restic-sums-sig",
+            "no restic release could be installed from GitHub:\n  {}\nTo install from the control plane, give --restic-source control-plane. To install from files, give --restic-archive, --restic-sums and --restic-sums-sig",
             failures.join("\n  ")
         )
     }
@@ -193,7 +199,7 @@ impl Installer<'_> {
             }
             .into());
         }
-        self.layout.install(&release, self.probe)
+        self.layout.install(&release, self.probe, self.source)
     }
 }
 
@@ -224,23 +230,36 @@ impl std::fmt::Display for DowngradeRefused {
 
 impl std::error::Error for DowngradeRefused {}
 
-/// Picks the supply from the options: the offline files, or the GitHub download.
+fn kept_source(layout: &Layout) -> ResticSource {
+    layout
+        .read_record()
+        .map_or_else(|_| ResticSource::default(), |record| record.source)
+}
+
+/// Picks the supply: the offline files, or else the download from `source`.
 ///
 /// # Errors
 ///
 /// Returns an error when only some of the offline options are present, or when the download client
 /// cannot start.
-pub fn supply(options: &ResticFileOptions) -> Result<Supply> {
+pub fn supply(
+    options: &ResticOptions,
+    source: ResticSource,
+    control_plane: impl FnOnce() -> Result<ControlPlane>,
+) -> Result<Supply> {
     match (&options.archive, &options.sums, &options.sums_signature) {
         (Some(archive), Some(sums), Some(sums_signature)) => Ok(Supply::Files {
             archive: archive.clone(),
             sums: sums.clone(),
             sums_signature: sums_signature.clone(),
         }),
-        (None, None, None) => Ok(Supply::Download {
-            source: Source::github(),
-            client: HttpsClient::from_system()?,
-        }),
+        (None, None, None) => match source {
+            ResticSource::GitHub => Ok(Supply::Download {
+                source: Source::github(),
+                client: HttpsClient::from_system()?,
+            }),
+            ResticSource::ControlPlane => control_plane().map(Supply::ControlPlane),
+        },
         _ => bail!("give all of --restic-archive, --restic-sums and --restic-sums-sig, or none"),
     }
 }
@@ -282,6 +301,7 @@ mod tests {
             platform: Platform::new("linux", "amd64"),
             key,
             probe: &|_| Ok("0.19.1".to_owned()),
+            source: ResticSource::GitHub,
         }
     }
 
@@ -420,11 +440,13 @@ mod tests {
 
     #[test]
     fn fr_ag_11_a_partial_set_of_offline_options_is_refused() {
-        let options = ResticFileOptions {
+        let options = ResticOptions {
             archive: Some(PathBuf::from("a.bz2")),
-            ..ResticFileOptions::default()
+            ..ResticOptions::default()
         };
-        assert!(supply(&options).is_err());
+        for source in [ResticSource::GitHub, ResticSource::ControlPlane] {
+            assert!(supply(&options, source, || bail!("not needed")).is_err());
+        }
     }
 
     #[test]
@@ -438,6 +460,10 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("runtime");
-        assert!(runtime.block_on(supply.fetch(platform)).is_err());
+        assert!(
+            runtime
+                .block_on(supply.fetch(platform, &key("test-key")))
+                .is_err()
+        );
     }
 }

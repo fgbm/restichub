@@ -327,7 +327,7 @@ fn copy_file(source: &Path, target: &Path) -> Result<()> {
 }
 
 /// Writes `target` with one rename, so a reader sees the old or the new file (FR-IN-07).
-fn write_file(bytes: &[u8], target: &Path) -> Result<()> {
+pub(crate) fn write_file(bytes: &[u8], target: &Path) -> Result<()> {
     let staging = staging_path(target);
     // A killed earlier run with the same process id leaves its staging file, and `create_new` refuses it.
     let _ = std::fs::remove_file(&staging);

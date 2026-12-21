@@ -97,8 +97,8 @@ export function undeclaredNames(values: readonly string[], declared: readonly st
 	return [...names].filter((name) => !declared.includes(name));
 }
 
-/** The number of plans that the dialog lists before it shows the count of the rest. */
-const PLAN_LINKS = 10;
+/** The number of plans that a notice lists before it shows the count of the rest. */
+export const PLAN_LINKS = 10;
 
 /** The plans of a profile that hold a value of one of the names, as the dialog lists them. */
 export function overridingPlans(
@@ -225,11 +225,11 @@ export interface PlansRefusal {
 }
 
 /**
- * The refusal `parameter_missing_in_plans`: the change leaves these plans without a required
- * value. The answer names the plans and the parameters.
+ * The reason `parameter_missing_in_plans`: the change leaves these plans without a required value.
+ * The answer names the plans and the parameters.
  */
 export function plansRefusal(problem: ApiProblem | null): PlansRefusal | null {
-	if (!problem || problem.code !== 'parameter_missing_in_plans') return null;
+	if (problem?.reason !== 'parameter_missing_in_plans') return null;
 	return {
 		names: problem.parameters ?? [],
 		plans: blockedView(problem.code, problem.blockers)

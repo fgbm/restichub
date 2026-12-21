@@ -557,3 +557,34 @@ fn fr_ag_09_the_panic_text_of_a_job_has_its_secrets_masked() {
     assert!(!text.contains("topsecret"), "{text}");
     assert!(text.contains("cannot parse the line"), "{text}");
 }
+
+#[test]
+fn ac_pr_07_large_lists_share_the_message_budget_and_keep_lock_marks() {
+    use prost::Message as _;
+    use restichub_proto::agent::v1::{
+        JobResult, Snapshot, SnapshotList, StepResult, agent_message, step_result,
+    };
+
+    let step = StepResult {
+        possible_stale_lock: true,
+        output: Some(step_result::Output::SnapshotList(SnapshotList {
+            snapshots: vec![Snapshot {
+                hostname: "a".repeat(2 * 1024 * 1024),
+                ..Snapshot::default()
+            }],
+            ..SnapshotList::default()
+        })),
+        ..StepResult::default()
+    };
+    let message = super::live_result_message(JobResult {
+        steps: vec![step; 4],
+        ..JobResult::default()
+    });
+    assert!(message.encoded_len() <= restichub_proto::MAX_MESSAGE_BYTES);
+    let Some(agent_message::Payload::JobResult(result)) = message.payload else {
+        panic!("no result")
+    };
+    assert_eq!(result.steps.len(), 4);
+    assert!(result.steps.iter().all(|step| step.possible_stale_lock));
+    assert!(result.steps[0].output.is_some());
+}

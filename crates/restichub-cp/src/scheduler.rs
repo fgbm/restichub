@@ -63,6 +63,8 @@ pub async fn run_once(db: &Database, clock: &dyn Clock) -> Result<(), DbError> {
         tx.commit().await?;
         list
     };
+    // A tenant failure must reach the supervisor without stopping the other tenants.
+    let mut first_error = None;
     for tenant in tenant_list {
         // A suspended tenant creates no jobs (AC-TN-03).
         if tenant.status != TenantStatus::Active {
@@ -70,12 +72,14 @@ pub async fn run_once(db: &Database, clock: &dyn Clock) -> Result<(), DbError> {
         }
         if let Err(error) = process_tenant(db, tenant.id, now).await {
             tracing::warn!(tenant = %tenant.id, %error, "the scheduler pass of a tenant failed");
+            first_error.get_or_insert(error);
         }
         if let Err(error) = crate::maintenance_scheduler::process_tenant(db, tenant.id, now).await {
             tracing::warn!(tenant = %tenant.id, %error, "the maintenance pass of a tenant failed");
+            first_error.get_or_insert(error);
         }
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Marks the undo point of one plan inside the tenant pass.
@@ -221,7 +225,7 @@ pub fn spawn(
     clock: Arc<dyn Clock>,
     interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    supervisor.spawn_loop("scheduler", move |start| {
+    supervisor.spawn_periodic("scheduler", interval, move |start, progress| {
         let (db, clock) = (db.clone(), clock.clone());
         async move {
             let mut ticker = tokio::time::interval(interval);
@@ -230,6 +234,8 @@ pub fn spawn(
                 ticker.tick().await;
                 if let Err(error) = run_once(&db, clock.as_ref()).await {
                     tracing::warn!(%error, "the scheduler pass failed");
+                } else {
+                    progress.completed();
                 }
             }
         }

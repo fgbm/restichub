@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { agent, listing, node, repository, snapshot, treePage } from '../../restore-fixtures';
 import { testPage } from '#lib/test/route.svelte.ts';
+import { POLL_MS } from '#lib/restore-poll.ts';
 import Snapshot from './+page.svelte';
 
 const mocks = vi.hoisted(() => ({
@@ -94,6 +95,21 @@ describe('Snapshot page', () => {
 		expect(screen.getByText(ID)).toBeVisible();
 		expect(screen.getByRole('button', { name: 'Copy the snapshot ID' })).toBeVisible();
 		expect(screen.queryByRole('link', { name: /Back to the snapshots/ })).toBeNull();
+	});
+
+	it('fr_rs_02_stops_the_pending_snapshot_poll_when_the_page_closes', async () => {
+		vi.useFakeTimers();
+		try {
+			mocks.getSnapshots.mockResolvedValueOnce(listing('pending'));
+			const view = render(Snapshot);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(mocks.getSnapshots).toHaveBeenCalledOnce();
+			view.unmount();
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+			expect(mocks.getSnapshots).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('shows the new snapshot when the address changes', async () => {

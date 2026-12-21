@@ -96,17 +96,25 @@
 							<Primitive.Separator class="rh-menu__separator" />
 						{/if}
 						<Primitive.Item
-							class="rh-menu__item{item.tone === 'danger'
-								? ' rh-menu__item--danger'
-								: ''}{item.disabled && item.hint ? ' rh-menu__item--hint' : ''}"
+							class="rh-menu__item{item.tone === 'danger' ? ' rh-menu__item--danger' : ''}{item.hint
+								? ' rh-menu__item--hint'
+								: ''}"
 							disabled={item.disabled}
 							onSelect={item.onSelect}
 						>
 							{#if item.icon}<Icon name={item.icon} />{/if}
-							{#if item.disabled && item.hint}
+							{#if item.hint}
 								<span class="rh-menu__text">
-									{item.label}
+									<span class="rh-menu__row">
+										{item.label}
+										{#if item.trailing}<small class="rh-menu__trailing">{item.trailing}</small>{/if}
+									</span>
 									<small class="rh-menu__hint">{item.hint}</small>
+								</span>
+							{:else if item.trailing}
+								<span class="rh-menu__row">
+									{item.label}
+									<small class="rh-menu__trailing">{item.trailing}</small>
 								</span>
 							{:else}
 								{item.label}
@@ -165,6 +173,11 @@
 		box-shadow: var(--rh-shadow-menu);
 	}
 
+	/* The highlighted item shows the focus, so the menu itself has no ring. */
+	:global(.rh-menu:focus-visible) {
+		outline: none;
+	}
+
 	:global(.rh-menu__item) {
 		display: flex;
 		align-items: center;
@@ -199,7 +212,7 @@
 		opacity: 0.5;
 	}
 
-	/* A disabled item says why below its label, since a disabled item gets no tooltip. */
+	/* An item with a hint takes two lines: the label and the short fact below it. */
 	:global(.rh-menu__item--hint) {
 		align-items: flex-start;
 		height: auto;
@@ -219,6 +232,7 @@
 
 	:global(.rh-menu__text) {
 		display: flex;
+		flex: 1;
 		flex-direction: column;
 		min-width: 0;
 	}
@@ -226,6 +240,22 @@
 	:global(.rh-menu__hint) {
 		color: var(--rh-color-text-subtle);
 		font-size: var(--rh-font-size-xs);
+	}
+
+	/* The label and its trailing value share one row; the value goes to the right end. */
+	:global(.rh-menu__row) {
+		display: flex;
+		align-items: center;
+		gap: var(--rh-space-3);
+		flex: 1;
+		min-width: 0;
+	}
+
+	:global(.rh-menu__trailing) {
+		margin-left: auto;
+		color: var(--rh-color-text-subtle);
+		font-size: var(--rh-font-size-xs);
+		white-space: nowrap;
 	}
 
 	:global(.rh-menu__check) {

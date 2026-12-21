@@ -2,8 +2,9 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ApiError, fieldError, service } from '#lib/api/index.ts';
+	import { ApiError, fieldError, saveError, service } from '#lib/api/index.ts';
 	import { latest } from '#lib/latest.ts';
+	import { previewRuns, type RunPreview } from '#lib/schedule-preview.ts';
 	import { defaultPlanName, nameError } from '#lib/names.ts';
 	import type {
 		Agent,
@@ -44,6 +45,8 @@
 	import type { MessageKey } from '#lib/i18n/index.ts';
 	import type { HostRef } from '#lib/host-picker.ts';
 	import type { SummaryState } from '#lib/profile-form.ts';
+	import { mismatchText, profileSection } from '#lib/profile-warnings.ts';
+	import { hostSystemReason } from '#lib/profile-system.ts';
 	import {
 		browserTimeZone,
 		describeCron,
@@ -128,8 +131,7 @@
 	// The objective in hours, as the person types it. Empty uses the schedule (ADR-0036).
 	let rpoHours = $state('');
 
-	let runs = $state<string[] | null>(null);
-	let runsLoading = $state(false);
+	let runs = $state<RunPreview>([]);
 
 	const canWrite = $derived(['admin', 'operator'].includes(getSession()?.role ?? ''));
 	const allOpen = $derived(SECTIONS.every((key) => open[key]));
@@ -149,14 +151,18 @@
 		agents.filter((agent) => agent.status === 'active' || agent.id === existing?.agent_id)
 	);
 	function hostReason(agent: HostRef): string | null {
+		const system = hostSystemReason(agent, profile?.paths);
+		if (system) return system;
 		if (localHost === null || agent.id === localHost) return null;
 		return localHost === ''
 			? t('pl.source.localNoHost', { name: repositoryName })
 			: t('hostPicker.localRepository', { repository: repositoryName, host: localHostName });
 	}
-	const hostMismatch = $derived(
-		localHost !== null && agentId !== localHost ? t('reason.not_repository_host') : undefined
-	);
+	const hostMismatch = $derived.by(() => {
+		if (localHost !== null && agentId !== localHost) return t('reason.not_repository_host');
+		const agent = agents.find((item) => item.id === agentId);
+		return (agent && hostSystemReason(agent, profile?.paths)) ?? undefined;
+	});
 	const policyOptions = $derived<SelectOption[]>(
 		POLICIES.map((value) => ({ value, label: describeMissedRunPolicy(value, t) }))
 	);
@@ -245,7 +251,7 @@
 	// A refusal of the server names the parameters of its own check, for example a value of another
 	// kind, so the section shows that names too (FR-PF-11).
 	const serverMissing = $derived(
-		formProblem?.code === 'parameter_missing' ? (formProblem.parameters ?? []).join(', ') : null
+		formProblem?.reason === 'parameter_missing' ? (formProblem.parameters ?? []).join(', ') : null
 	);
 
 	const blockedSave = $derived(
@@ -323,10 +329,8 @@
 	// The host values belong to the host of the plan, so they follow the host field.
 	async function loadHostParameters(): Promise<void> {
 		const current = hostParameterRequests.start();
-		if (!agentId) {
-			hostParameters = [];
-			return;
-		}
+		hostParameters = [];
+		if (!agentId) return;
 		try {
 			const response = await service.getAgentParameters(agentId);
 			if (!current()) return;
@@ -399,9 +403,11 @@
 			label: t('plans.nextRun'),
 			value: !enabled
 				? t('plans.nextRunOff')
-				: runs && runs.length > 0
-					? formatTimeInZone(runs[0], timeZone)
-					: t('common.none')
+				: runs === undefined
+					? t('common.loading')
+					: runs.length > 0
+						? formatTimeInZone(runs[0], timeZone)
+						: t('common.none')
 		}
 	]);
 
@@ -513,45 +519,12 @@
 		name = defaultPlanName(hostName, profileName, planNames);
 	});
 
-	// The page previews the next fire times from the cron and the time zone of the form, so the
-	// user sees them before the save (FR-SC-01). The run list follows the edit of either field.
 	$effect(() => {
 		if (loading) return;
-		const previewCron = cron;
-		const previewTimeZone = timeZone;
-		const handle = setTimeout(() => void loadRuns(previewCron, previewTimeZone), 200);
-		return () => clearTimeout(handle);
+		return previewRuns(cron, timeZone, PREVIEW_RUNS, (next) => (runs = next));
 	});
 
-	// A typed cron answers late, so the list follows the newest request of the preview.
-	const runRequests = latest();
-
-	async function loadRuns(previewCron: string, previewTimeZone: string): Promise<void> {
-		const current = runRequests.start();
-		if (!previewCron.trim() || !previewTimeZone.trim()) {
-			runs = null;
-			return;
-		}
-		runsLoading = true;
-		try {
-			const response = await service.previewSchedule({
-				cron: previewCron,
-				time_zone: previewTimeZone,
-				count: PREVIEW_RUNS
-			});
-			if (!current()) return;
-			runs = response.runs;
-		} catch {
-			if (!current()) return;
-			runs = null;
-		} finally {
-			if (current()) runsLoading = false;
-		}
-	}
-
-	// A section that holds a server error opens, so the message is not hidden.
-	$effect(() => {
-		const field = formProblem?.field ?? '';
+	function sectionOf(field: string): SectionKey | undefined {
 		const target: [string, SectionKey][] = [
 			['name', 'basics'],
 			['profile_id', 'source'],
@@ -561,11 +534,29 @@
 			['time_zone', 'schedule'],
 			['missed_run_policy', 'schedule'],
 			['rpo_seconds', 'objective'],
-			['parameters', 'parameters']
+			['parameter_values', 'parameters']
 		];
-		const hit = target.find(([prefix]) => field.startsWith(prefix));
-		if (hit) open[hit[1]] = true;
+		return target.find(([prefix]) => field.startsWith(prefix))?.[1];
+	}
+
+	// A section that holds a server error opens, so the message is not hidden.
+	$effect(() => {
+		const section = sectionOf(formProblem?.field ?? '');
+		if (section) open[section] = true;
 	});
+
+	function refusalText(problem: ApiProblem): string {
+		const field = problem.field ?? '';
+		// The server compiles the profile for the host of the plan (FR-PF-05), so the refusal can name
+		// a field of the profile.
+		if (!sectionOf(field) && profileSection(field)) {
+			return t('pl.mismatch', { reason: mismatchText(field, problem.reason) });
+		}
+		return saveError(problem, (name) => {
+			const section = sectionOf(name);
+			return section && t(titles[section]);
+		});
+	}
 
 	function setAll(value: boolean): void {
 		for (const key of SECTIONS) open[key] = value;
@@ -610,7 +601,7 @@
 			await goto(resolve('/(app)/plans'));
 		} catch (problem) {
 			formProblem = problemOf(problem);
-			formError = formProblem ? null : messageOf(problem);
+			formError = formProblem ? refusalText(formProblem) : messageOf(problem);
 		} finally {
 			saving = false;
 		}
@@ -765,8 +756,12 @@
 				tone="danger"
 				title={t('pl.param.missingTitle', { name: serverMissing })}
 			/>
-		{:else if fieldError(formProblem, 'parameters')}
-			<Alert variant="inline" tone="danger" title={fieldError(formProblem, 'parameters') ?? ''} />
+		{:else if fieldError(formProblem, 'parameter_values')}
+			<Alert
+				variant="inline"
+				tone="danger"
+				title={fieldError(formProblem, 'parameter_values') ?? ''}
+			/>
 		{/if}
 		{#if declared.length === 0}
 			<p class="muted">{t('pl.param.noParameters')}</p>
@@ -909,9 +904,9 @@
 		<div class="runs-block">
 			<span class="muted">{t('plans.nextRuns')}</span>
 			<div class="runs-body">
-				{#if runsLoading && !runs}
+				{#if runs === undefined}
 					<p class="muted">{t('common.loading')}</p>
-				{:else if runs && runs.length > 0}
+				{:else if runs.length > 0}
 					<ul class="runs">
 						{#each runs as run (run)}
 							<li title={utcTitle(run)}>{formatTimeInZone(run, timeZone)}</li>

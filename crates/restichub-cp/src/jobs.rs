@@ -30,7 +30,7 @@
 //! gives HTTP 409. An overdue job moves to `expired` on read and in a periodic sweep.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use restichub_compiler::ValidatedJob;
 use restichub_db::audit::{AuditAction, diff};
@@ -54,6 +54,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::delivery::{DeliveryError, SecretReader};
 use crate::error::{ApiError, map_write_error};
@@ -212,7 +213,7 @@ impl From<&Job> for JobView {
 pub async fn init_repository(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(body): ApiJson<JobActionRequest>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::RepositoriesWrite)?;
@@ -247,7 +248,7 @@ pub async fn init_repository(
 pub async fn test_access_repository(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(body): ApiJson<JobActionRequest>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::RepositoriesWrite)?;
@@ -742,7 +743,7 @@ pub async fn handle_job_result(
     // Restic exit code 11 is a held lock, not a failure: the job returns to the queue as a new job
     // or, after the last retry, to the dead-letter status (FR-SC-05). The agent reports the lock on
     // the step, and the job result of a stopped job has the status `failed`, so the step result
-    // marks the row (see `queue::stale::handle_step_result`).
+    // marks the row (see `queue::stale::StepMarks`).
     let lock_held = outcome.result_code == JobResultCode::RepositoryLocked
         || (job.lock_reported && outcome.result_code == JobResultCode::Failed)
         || result.status == StepStatus::Retry as i32;
@@ -802,6 +803,17 @@ pub async fn handle_job_result(
     } else {
         outcome
     };
+    // After a lost acknowledgement the journal cannot tell whether restic held a lock.
+    // Start the full wait at receipt of the interrupted backup (FR-SC-06).
+    if job.kind == JobKind::Backup
+        && matches!(job.status, JobStatus::Sent | JobStatus::Running)
+        && outcome.result_code == JobResultCode::Cancelled
+        && outcome.result_message.as_deref() == Some(INTERRUPTED_CODE)
+        && let Err(error) = queue_repo::note_stale_lock(&mut tx, job_id, now).await
+    {
+        tracing::warn!(job = %job_id, %error, "the interrupted backup could not mark the lock");
+        return WriteOutcome::Transient;
+    }
     if let Err(error) = job_repo::finish(&mut tx, job_id, &outcome, now).await {
         tracing::warn!(job = %job_id, %error, "the job result could not update the job");
         return WriteOutcome::Transient;

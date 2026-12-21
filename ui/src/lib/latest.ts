@@ -8,6 +8,7 @@ export interface Latest {
 	 * Starts a request and gives its guard. The guard answers false after a newer request starts.
 	 */
 	start(): () => boolean;
+	cancel(): void;
 }
 
 /** Numbers the requests of one place. Only the answer of the newest request is current. */
@@ -17,6 +18,9 @@ export function latest(): Latest {
 		start() {
 			const mine = ++sequence;
 			return () => mine === sequence;
+		},
+		cancel() {
+			sequence++;
 		}
 	};
 }

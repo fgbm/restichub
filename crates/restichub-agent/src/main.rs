@@ -46,6 +46,7 @@ fn run() -> anyhow::Result<()> {
         Command::TrustServerScripts { enable, no_restart } => {
             commands::trust_server_scripts(enable, no_restart)
         }
+        Command::ApplyUpdate => restichub_agent::update::apply(),
         Command::Run => {
             // The service sets up its own log sinks; only a console run reaches the next line.
             #[cfg(windows)]

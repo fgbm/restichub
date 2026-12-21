@@ -39,6 +39,7 @@ pub enum Operation {
     PlatformUsersWrite,
     PlatformSigningKeysWrite,
     AuthMe,
+    AboutRead,
     AuthSignOut,
     AuthPasswordChange,
     AuthTenants,
@@ -70,6 +71,8 @@ pub enum Operation {
     AlertsWrite,
     ChannelsRead,
     ChannelsWrite,
+    HostInstallationRead,
+    HostInstallationWrite,
     ScriptsRead,
     ScriptsWrite,
     DashboardRead,
@@ -118,6 +121,8 @@ impl Operation {
                 | Self::AlertsWrite
                 | Self::ChannelsRead
                 | Self::ChannelsWrite
+                | Self::HostInstallationRead
+                | Self::HostInstallationWrite
                 | Self::ScriptsRead
                 | Self::ScriptsWrite
                 | Self::DashboardRead
@@ -125,14 +130,15 @@ impl Operation {
         )
     }
 
-    /// Returns true for the account operations of an authenticated session.
+    /// Returns true for the operations of an account, without the data of an organization.
     ///
-    /// A session with no organization runs in the internal platform tenant. Only these operations
-    /// pass there (ADR-0029).
+    /// A session with no organization runs in the internal platform tenant. Only the account
+    /// operations and the About data pass there (ADR-0029).
     pub fn is_auth(self) -> bool {
         matches!(
             self,
             Self::AuthMe
+                | Self::AboutRead
                 | Self::AuthSignOut
                 | Self::AuthPasswordChange
                 | Self::AuthTenants
@@ -142,7 +148,7 @@ impl Operation {
 
     /// Every operation. A new variant stops the build in `the_platform_tenant_allow_list` and in
     /// [`crate::context::Operation::classify`].
-    pub const ALL: [Operation; 41] = [
+    pub const ALL: [Operation; 44] = [
         Operation::AuditRead,
         Operation::PlatformAuditRead,
         Operation::PlatformTenantsRead,
@@ -151,6 +157,7 @@ impl Operation {
         Operation::PlatformUsersWrite,
         Operation::PlatformSigningKeysWrite,
         Operation::AuthMe,
+        Operation::AboutRead,
         Operation::AuthSignOut,
         Operation::AuthPasswordChange,
         Operation::AuthTenants,
@@ -180,6 +187,8 @@ impl Operation {
         Operation::AlertsWrite,
         Operation::ChannelsRead,
         Operation::ChannelsWrite,
+        Operation::HostInstallationRead,
+        Operation::HostInstallationWrite,
         Operation::ScriptsRead,
         Operation::ScriptsWrite,
         Operation::DashboardRead,
@@ -191,6 +200,7 @@ impl Operation {
     pub fn classify(self) -> OperationClass {
         match self {
             Operation::AuthMe
+            | Operation::AboutRead
             | Operation::AuthSignOut
             | Operation::AuthPasswordChange
             | Operation::AuthTenants
@@ -227,6 +237,8 @@ impl Operation {
             | Operation::AlertsWrite
             | Operation::ChannelsRead
             | Operation::ChannelsWrite
+            | Operation::HostInstallationRead
+            | Operation::HostInstallationWrite
             | Operation::ScriptsRead
             | Operation::ScriptsWrite
             | Operation::DashboardRead
@@ -257,6 +269,7 @@ pub fn minimum_role(operation: Operation) -> Role {
         Operation::PlatformUsersWrite => Role::PlatformAdmin,
         Operation::PlatformSigningKeysWrite => Role::PlatformAdmin,
         Operation::AuthMe => Role::Viewer,
+        Operation::AboutRead => Role::Viewer,
         Operation::AuthSignOut => Role::Viewer,
         Operation::AuthPasswordChange => Role::Viewer,
         Operation::AuthTenants => Role::Viewer,
@@ -294,6 +307,9 @@ pub fn minimum_role(operation: Operation) -> Role {
         Operation::AlertsWrite => Role::Admin,
         Operation::ChannelsRead => Role::Admin,
         Operation::ChannelsWrite => Role::Admin,
+        // The Admin adds the hosts, so only the Admin sees the install commands (FR-IN-11).
+        Operation::HostInstallationRead => Role::Admin,
+        Operation::HostInstallationWrite => Role::Admin,
         // A script body often holds a credential that an operator typed into it. An Operator
         // reads the bodies because it edits the profiles that carry them (FR-HK-12).
         Operation::ScriptsRead => Role::Operator,

@@ -132,6 +132,9 @@ pub fn write_body(
             Some(json!({"labels": ["matrix"], "ttl_seconds": 900}))
         }
         ("PATCH", "/api/v1/agents/{id}") => Some(json!({"hostname": "matrix-host"})),
+        ("POST", "/api/v1/agents/{id}/update") => {
+            Some(json!({"version": restichub_cp::agent_version::CONTROL_PLANE_VERSION}))
+        }
         ("POST", "/api/v1/agents/{id}/reenroll") => Some(json!({})),
         ("POST", "/api/v1/agents/{id}/replace") => Some(json!({"old_agent_id": agent_id})),
         ("PUT", "/api/v1/agents/{id}/parameters") => Some(json!({"parameters": []})),
@@ -168,6 +171,9 @@ pub fn write_body(
         })),
         ("PATCH", "/api/v1/profiles/{id}") => Some(json!({
             "paths": {"all": ["/srv"]},
+        })),
+        ("POST", "/api/v1/profiles/import/validate") => Some(json!({
+            "yaml": "format: restichub/profile/v1\nprofile: {name: test, paths: {linux: [/srv]}}"
         })),
         ("POST", "/api/v1/profiles/preview") => Some(json!({
             "name": format!("matrix-profile-{index}"),
@@ -217,6 +223,7 @@ pub fn write_body(
             Some(json!({"name": format!("matrix-job-{index}"), "scripts": []}))
         }
         ("PUT", "/api/v1/alert-rules") => Some(json!({"items": []})),
+        ("PUT", "/api/v1/host-installation") => Some(json!({"restic_source": "github"})),
         ("PUT", _) => Some(json!({"value": "matrix-value"})),
         // A key that is never current: the matrix checks the right and compromises nothing.
         ("POST", "/api/v1/platform/signing-keys/compromise") => Some(json!({

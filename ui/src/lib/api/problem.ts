@@ -24,10 +24,17 @@ export interface ApiProblem {
 	parameters?: string[];
 	/** The repository that holds a taken location. */
 	existingName?: string;
+	/** The position in a YAML document, from 1. */
+	line?: number;
+	column?: number;
 }
 
 function asString(value: unknown): string | undefined {
 	return typeof value === 'string' ? value : undefined;
+}
+
+function asPosition(value: unknown): number | undefined {
+	return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
 }
 
 /**
@@ -50,7 +57,9 @@ export function parseProblem(body: unknown, status: number): ApiProblem {
 			reason: asString(wire.reason),
 			blockers: wire.blockers ?? undefined,
 			parameters: wire.parameters ?? undefined,
-			existingName: asString(wire.existing_name)
+			existingName: asString(wire.existing_name),
+			line: asPosition(wire.line),
+			column: asPosition(wire.column)
 		};
 	}
 	return {
@@ -84,6 +93,20 @@ export function fieldError(
 	}
 	const byCode = problem.code === 'invalid_argument' ? undefined : tErrorCode(problem.code);
 	return tErrorReason(problem.reason) ?? byCode ?? t('error.field');
+}
+
+/**
+ * The banner of a refused save. An editor shows it for each refusal, because the control plane can
+ * name no field, or a field that the form does not have.
+ */
+export function saveError(
+	problem: ApiProblem,
+	sectionTitle: (field: string) => string | undefined
+): string {
+	if (!problem.field) return tErrorCode(problem.code) ?? problem.title;
+	const reason = fieldError(problem, problem.field) ?? problem.title;
+	const section = sectionTitle(problem.field);
+	return section ? `${section}: ${reason}` : reason;
 }
 
 /**

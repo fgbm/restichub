@@ -36,7 +36,7 @@ describe('the mock agents', () => {
 		const api = new MockApiService();
 		const [first] = await api.listAgents();
 
-		const renamed = await api.renameAgent(first.id, 'win-fs01-renamed');
+		const renamed = await api.editAgent(first.id, { hostname: 'win-fs01-renamed' });
 		expect(renamed.hostname).toBe('win-fs01-renamed');
 		const listed = (await api.listAgents()).find((agent) => agent.id === first.id);
 		expect(listed?.hostname).toBe('win-fs01-renamed');

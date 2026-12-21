@@ -23,7 +23,8 @@ enum SaveOutcome {
     Warning(ProfileWarning),
 }
 
-/// Runs the compiler against a synthetic target for each operating system (FR-PF-05).
+/// Runs the compiler against a synthetic target for each operating system that has paths
+/// (FR-PF-05, FR-PF-14).
 ///
 /// A template error is wrong for every target, so it refuses the request. An operating-system or
 /// version mismatch is a warning, because a profile may target several operating systems. The
@@ -39,13 +40,13 @@ pub fn save_warnings(profile: &ValidatedProfile) -> Result<Vec<ProfileWarning>, 
     compiler_profile.scripts.clear();
     let mut warnings = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
-    for os in [
-        OperatingSystem::Linux,
-        OperatingSystem::Windows,
-        OperatingSystem::Macos,
-    ] {
+    let mut compatible = false;
+    for os in compiler_profile.paths.systems() {
         let target = synthetic_target(os, &profile.parameters);
-        if let Err(error) = compile(&compiler_profile, None, &target) {
+        let result = compile(&compiler_profile, None, &target);
+        // A missing label can exist on the real host. No host can change its OS.
+        compatible |= matches!(result, Ok(_) | Err(CompileError::MissingLabel { .. }));
+        if let Err(error) = result {
             match classify_save_error(error) {
                 SaveOutcome::Refusal(api) => return Err(api),
                 SaveOutcome::Warning(warning) => {
@@ -61,13 +62,16 @@ pub fn save_warnings(profile: &ValidatedProfile) -> Result<Vec<ProfileWarning>, 
             }
         }
     }
+    if !compatible {
+        return Err(ApiError::invalid_field("paths", Reason::NoCompatibleOs));
+    }
     Ok(warnings)
 }
 
 /// The target of the save-time compile, with a value for each declared parameter (FR-PF-05).
 ///
-/// A text parameter takes its default or a placeholder; a placeholder path or tag satisfies the
-/// compile, and the owner rule for an optional parameter without a default runs before this check.
+/// A text parameter takes its default or the filler; a filled path or tag satisfies the compile,
+/// and the owner rule for an optional parameter without a default runs before this check.
 fn synthetic_target(os: OperatingSystem, parameters: &[ParameterDef]) -> TargetFacts {
     TargetFacts {
         agent_id: "synthetic".to_owned(),
@@ -84,7 +88,7 @@ fn synthetic_target(os: OperatingSystem, parameters: &[ParameterDef]) -> TargetF
                         definition
                             .default_value
                             .clone()
-                            .unwrap_or_else(|| "value".to_owned()),
+                            .unwrap_or_else(|| crate::parameters::TEXT_FILLER.to_owned()),
                     ),
                     restichub_db::ParameterKind::Secret => {
                         restichub_compiler::ParameterValue::Secret("secret".to_owned())

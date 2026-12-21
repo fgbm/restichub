@@ -383,7 +383,7 @@ fn fr_ag_01_a_missing_or_changed_restic_stops_the_service_for_an_administrator()
         assert_eq!(
             format!("{error:#}"),
             format!(
-                "restic is not installed or differs from its record: {cause}; the service stays stopped until an administrator runs `restichub-agent install-service`, which installs restic and starts the service; on a host without the restic download, add `--restic-archive <ARCHIVE>` with the restic release archive for this host"
+                "restic is not installed or differs from its record: {cause}; the service stays stopped until an administrator runs `restichub-agent install-service`, which installs restic and starts the service; on a host without access to GitHub, add `--restic-source control-plane`"
             ),
             "{state}"
         );

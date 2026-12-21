@@ -11,9 +11,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 
-use crate::restic_release::{VerifiedRelease, check_supported, hex};
+use crate::restic_release::{ResticSource, VerifiedRelease, check_supported};
 
 pub(crate) const RECORD_FILE: &str = "restic.json";
 
@@ -37,6 +36,9 @@ pub struct Layout {
 pub struct Record {
     pub version: String,
     pub sha256: String,
+    // Absent in a record from before ADR-0057.
+    #[serde(default)]
+    pub source: ResticSource,
 }
 
 impl Layout {
@@ -123,6 +125,25 @@ impl Layout {
         Ok(record)
     }
 
+    /// Keeps the source for the next download of an installed restic (ADR-0057).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the record cannot be written.
+    pub fn keep_source(&self, record: Record, source: ResticSource) -> Result<Record> {
+        if record.source == source {
+            return Ok(record);
+        }
+        let record = Record { source, ..record };
+        self.write_record(&record)?;
+        Ok(record)
+    }
+
+    fn write_record(&self, record: &Record) -> Result<()> {
+        let text = serde_json::to_vec_pretty(record).context("cannot write the record")?;
+        crate::paths::replace_file(&self.record_path(), &text)
+    }
+
     /// Installs a verified release and swaps it in with one rename (ADR-0038).
     ///
     /// The new binary is written beside the old one, hashed again and run with `probe`, which
@@ -137,6 +158,7 @@ impl Layout {
         &self,
         release: &VerifiedRelease,
         probe: &dyn Fn(&Path) -> Result<String>,
+        source: ResticSource,
     ) -> Result<Record> {
         crate::paths::ensure_program_dir(&self.bin_dir)?;
         crate::paths::create_protected_dir(&self.config_dir)?;
@@ -150,6 +172,7 @@ impl Layout {
         let record = Record {
             version: release.version.clone(),
             sha256: release.sha256.clone(),
+            source,
         };
         self.swap(&staging, &record)?;
         Ok(record)
@@ -163,11 +186,8 @@ impl Layout {
     ) -> Result<()> {
         crate::paths::create_program_file(staging, &release.binary)?;
         make_executable(staging)?;
-        let written = std::fs::read(staging)
-            .with_context(|| format!("cannot read back {}", staging.display()))?;
-        if hex(&Sha256::digest(&written)) != release.sha256 {
-            bail!("the staged restic differs from the verified one");
-        }
+        crate::restic::check_hash(staging, &release.sha256)
+            .context("cannot verify the staged restic")?;
         let printed = probe(staging).context("the downloaded restic does not run")?;
         if printed != release.version {
             bail!(
@@ -195,8 +215,8 @@ impl Layout {
             return Err(anyhow::Error::new(error)
                 .context(format!("cannot replace {}{REPLACE_HINT}", binary.display())));
         }
-        let text = serde_json::to_vec_pretty(record).context("cannot write the record")?;
-        let recorded = crate::paths::replace_file(&self.record_path(), &text)
+        let recorded = self
+            .write_record(record)
             .and_then(|()| self.verify_installed().map(|_| ()));
         if let Err(error) = recorded {
             if had_binary {
@@ -293,6 +313,8 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+    use crate::restic_release::hex;
+    use sha2::{Digest as _, Sha256};
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -324,7 +346,11 @@ mod tests {
     fn fr_ag_11_an_install_writes_the_binary_and_the_record() {
         let (layout, base) = layout("fresh");
         let record = layout
-            .install(&release("0.19.1", b"one"), &prints("0.19.1"))
+            .install(
+                &release("0.19.1", b"one"),
+                &prints("0.19.1"),
+                ResticSource::default(),
+            )
             .expect("install");
         assert_eq!(std::fs::read(layout.binary_path()).expect("binary"), b"one");
         assert_eq!(layout.verify_installed().expect("verify"), record);
@@ -336,7 +362,11 @@ mod tests {
     fn t20_start_refuses_a_binary_that_differs_from_the_record() {
         let (layout, base) = layout("tamper");
         layout
-            .install(&release("0.19.1", b"one"), &prints("0.19.1"))
+            .install(
+                &release("0.19.1", b"one"),
+                &prints("0.19.1"),
+                ResticSource::default(),
+            )
             .expect("install");
         std::fs::write(layout.binary_path(), b"evil").expect("tamper");
         let error = layout.verify_installed().expect_err("tampered");
@@ -348,7 +378,11 @@ mod tests {
     fn t20_a_damaged_record_is_refused() {
         let (layout, base) = layout("record");
         layout
-            .install(&release("0.19.1", b"one"), &prints("0.19.1"))
+            .install(
+                &release("0.19.1", b"one"),
+                &prints("0.19.1"),
+                ResticSource::default(),
+            )
             .expect("install");
         std::fs::write(
             layout.record_path(),
@@ -368,10 +402,18 @@ mod tests {
     fn fr_ag_11_an_update_keeps_the_previous_binary() {
         let (layout, base) = layout("update");
         layout
-            .install(&release("0.18.1", b"old"), &prints("0.18.1"))
+            .install(
+                &release("0.18.1", b"old"),
+                &prints("0.18.1"),
+                ResticSource::default(),
+            )
             .expect("first");
         layout
-            .install(&release("0.19.1", b"new"), &prints("0.19.1"))
+            .install(
+                &release("0.19.1", b"new"),
+                &prints("0.19.1"),
+                ResticSource::default(),
+            )
             .expect("second");
         assert_eq!(std::fs::read(layout.binary_path()).expect("binary"), b"new");
         assert_eq!(
@@ -386,10 +428,18 @@ mod tests {
     fn fr_ag_11_a_failed_probe_keeps_the_old_binary_and_record() {
         let (layout, base) = layout("probe");
         let first = layout
-            .install(&release("0.18.1", b"old"), &prints("0.18.1"))
+            .install(
+                &release("0.18.1", b"old"),
+                &prints("0.18.1"),
+                ResticSource::default(),
+            )
             .expect("first");
         let error = layout
-            .install(&release("0.19.1", b"new"), &|_| bail!("does not run"))
+            .install(
+                &release("0.19.1", b"new"),
+                &|_| bail!("does not run"),
+                ResticSource::default(),
+            )
             .expect_err("a broken binary");
         assert!(format!("{error:#}").contains("does not run"));
         assert_eq!(std::fs::read(layout.binary_path()).expect("binary"), b"old");
@@ -402,10 +452,18 @@ mod tests {
     fn fr_ag_11_a_version_mismatch_keeps_the_old_binary() {
         let (layout, base) = layout("mismatch");
         layout
-            .install(&release("0.18.1", b"old"), &prints("0.18.1"))
+            .install(
+                &release("0.18.1", b"old"),
+                &prints("0.18.1"),
+                ResticSource::default(),
+            )
             .expect("first");
         let error = layout
-            .install(&release("0.19.1", b"new"), &prints("0.18.1"))
+            .install(
+                &release("0.19.1", b"new"),
+                &prints("0.18.1"),
+                ResticSource::default(),
+            )
             .expect_err("a version lie");
         assert!(error.to_string().contains("reports version"));
         assert_eq!(std::fs::read(layout.binary_path()).expect("binary"), b"old");
@@ -416,7 +474,11 @@ mod tests {
     fn fr_ag_11_an_unsupported_version_is_not_installed() {
         let (layout, base) = layout("unsupported");
         let error = layout
-            .install(&release("0.17.0", b"old"), &prints("0.17.0"))
+            .install(
+                &release("0.17.0", b"old"),
+                &prints("0.17.0"),
+                ResticSource::default(),
+            )
             .expect_err("below the minimum");
         assert!(error.to_string().contains("older than the minimum"));
         assert!(!layout.binary_path().exists());
@@ -449,7 +511,11 @@ mod tests {
         std::fs::create_dir_all(layout.binary_path()).expect("dir");
         std::fs::write(layout.binary_path().join("keep"), b"x").expect("file");
         let error = layout
-            .install(&release("0.19.1", b"new"), &prints("0.19.1"))
+            .install(
+                &release("0.19.1", b"new"),
+                &prints("0.19.1"),
+                ResticSource::default(),
+            )
             .expect_err("the swap fails");
         assert!(error.to_string().contains("cannot replace"), "{error:#}");
         assert!(!layout.staging_path().exists());

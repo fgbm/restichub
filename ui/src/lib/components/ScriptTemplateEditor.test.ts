@@ -165,8 +165,20 @@ describe('Script template page', () => {
 		await user.type(document.querySelector('#template-name') as HTMLElement, 'Remove old dumps');
 		await user.type(screen.getByLabelText(/^Script/), 'true');
 		await user.click(screen.getByRole('button', { name: 'Save' }));
-		expect(await screen.findByRole('alert')).toBeInTheDocument();
+		expect(
+			await screen.findByText('The value is not known.', {
+				selector: '.rh-field__error *, .rh-field__error'
+			})
+		).toBeInTheDocument();
 		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
+	it('keeps the saved name in the header while the name changes', async () => {
+		const user = userEvent.setup();
+		render(ScriptTemplateEditor, { templateId: 'st_1' });
+		await screen.findByRole('heading', { level: 1, name: 'Remove old dumps' });
+		await user.type(document.querySelector('#template-name') as HTMLElement, ' now');
+		expect(screen.getByRole('heading', { level: 1, name: 'Remove old dumps' })).toBeInTheDocument();
 	});
 
 	it('keeps the delete of an own template in the dangerous section only', async () => {

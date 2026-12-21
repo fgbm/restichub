@@ -1,6 +1,6 @@
 //! The agent-side execution of the repository jobs against the real restic (AC-RP-01, FR-RP-02).
 //!
-//! The test runs the real restic 0.19.1 against a local-path repository if a binary is available on
+//! The test runs the real pinned restic against a local-path repository if a binary is available on
 //! the runner. It initializes the repository (test_access exit code 10, then a successful init) and
 //! then tests the access (exit code 0). A missing restic skips the test, unless
 //! `RESTICHUB_REQUIRE_RESTIC` asks it to fail.

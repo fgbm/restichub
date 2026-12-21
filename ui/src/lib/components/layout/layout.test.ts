@@ -71,6 +71,23 @@ describe('Page', () => {
 		expect(screen.queryByText('Body')).toBeNull();
 		expect(screen.queryByRole('link')).toBeNull();
 	});
+
+	it('shows no placeholder when the record loads at once', async () => {
+		vi.useFakeTimers();
+		try {
+			const props = { title: 'db-01', crumbs: [{ label: 'db-01' }], children: html('<p>Body</p>') };
+			const { container, rerender } = render(Page, { props: { ...props, loading: true } });
+			expect(container.querySelector('.page-loading')).toBeNull();
+
+			await rerender({ ...props, loading: false });
+			await vi.advanceTimersByTimeAsync(300);
+
+			expect(container.querySelector('.page-loading')).toBeNull();
+			expect(screen.getByRole('heading', { level: 1, name: 'db-01' })).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe('RecordPage', () => {
@@ -141,6 +158,38 @@ describe('RecordPage', () => {
 		});
 		expect(screen.getByText('Your role cannot change a profile.')).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+	});
+});
+
+describe('RecordPage notices of a save', () => {
+	const reveal = vi.fn();
+
+	beforeEach(() => {
+		reveal.mockReset();
+		Element.prototype.scrollIntoView = reveal;
+	});
+
+	async function finishSave(markup?: string) {
+		const props = {
+			title: 'db-profile',
+			banners: markup === undefined ? undefined : html(markup),
+			children: html('<section>Basics</section>')
+		};
+		const save = { dirty: true, oncancel: vi.fn() };
+		const { rerender } = render(RecordPage, { props: { ...props, save } });
+		await rerender({ save: { ...save, saving: true } });
+		expect(reveal).not.toHaveBeenCalled();
+		await rerender({ save: { ...save, saving: false } });
+	}
+
+	it('scrolls to the notice of a save that keeps the page', async () => {
+		await finishSave('<p>The record already exists.</p>');
+		expect(reveal).toHaveBeenCalledOnce();
+	});
+
+	it('stays in place after a save without a notice', async () => {
+		await finishSave();
+		expect(reveal).not.toHaveBeenCalled();
 	});
 });
 

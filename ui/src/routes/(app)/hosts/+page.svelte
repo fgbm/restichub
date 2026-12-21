@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import HostActions from '#lib/components/HostActions.svelte';
+	import InstallCommand from '#lib/components/InstallCommand.svelte';
 	import { eventReader } from '#lib/events.ts';
 	import { isStreamConnected, onEvent } from '#lib/stores/events.svelte.ts';
 	import { ApiError, fieldError, service } from '#lib/api/index.ts';
@@ -18,7 +19,6 @@
 		Alert,
 		Button,
 		ConfirmDialog,
-		CopyField,
 		Dialog,
 		FilterBar,
 		ListView,
@@ -29,6 +29,8 @@
 	import { queryFilters } from '#lib/stores/query-filters.svelte.ts';
 	import { t, tErrorCode } from '#lib/i18n/index.ts';
 	import { formatCount } from '#lib/format.ts';
+	import { osFamily } from '#lib/host-picker.ts';
+	import { MAX_LABEL, labelProblem } from '#lib/host-labels.ts';
 	import { ago, inFuture } from '#lib/list-format.ts';
 	import { ENTITY_ICONS, hostState, iconOf, pillOf } from '#lib/vocabulary.ts';
 	import { PAGE_SIZES, lastPageIfPast, pageNumber, pageSizeOf } from '#lib/list-page.ts';
@@ -52,14 +54,6 @@
 	let cancelling = $state(false);
 
 	const canWrite = $derived(getSession()?.role === 'admin');
-	// The registration command carries this installation URL (ADR-0032).
-	let origin = $state('');
-	onMount(() => {
-		origin = window.location.origin;
-	});
-	const installCommand = $derived(
-		t('hosts.installPlaceholder', { url: origin, token: createdToken?.token ?? '<token>' })
-	);
 
 	// The names of the hosts that a token names. The page rows fill it; a host on another page is
 	// read once by its identifier, so the screen never reads the whole host list.
@@ -281,6 +275,8 @@
 		filters.update({ q: '', state: '', os: '', agent_version: '', label: '', scripts: '' });
 	}
 
+	// Line 2 shows a state only when it is not the usual one; the lead icon already shows that a
+	// host is online (ui-principles 2.2).
 	function contact(agent: Agent): ListMeta {
 		if (!agent.first_connected_at) {
 			return {
@@ -288,6 +284,7 @@
 				time: agent.created_at
 			};
 		}
+		if (agent.online) return null;
 		if (!agent.last_seen_at) return t('hosts.meta.neverSeen');
 		return {
 			text: t('hosts.meta.contact', { time: ago(agent.last_seen_at) }),
@@ -295,24 +292,53 @@
 		};
 	}
 
-	function labelsText(agent: Agent): string {
-		if (agent.labels.length === 0) return '';
-		const first = agent.labels.slice(0, 2).join(', ');
-		return agent.labels.length > 2 ? `${first} +${agent.labels.length - 2}` : first;
+	// Scripts are off by default (ADR-0037), so only the trust mode and a refused one show.
+	function scripts(agent: Agent): ListMeta {
+		if (agent.server_scripts === 'enabled') {
+			return {
+				text: t('hosts.serverScripts'),
+				icon: 'terminal',
+				title: t('hosts.serverScripts.risk')
+			};
+		}
+		if (agent.server_scripts === 'insecure') {
+			return {
+				text: t('hosts.meta.scriptsInsecure'),
+				icon: 'alert',
+				tone: 'warning',
+				title: t('hosts.serverScripts.insecure')
+			};
+		}
+		return null;
+	}
+
+	// The build metadata after "+" tells versions apart only for a developer.
+	function release(version: string): string {
+		return version.split('+')[0];
+	}
+
+	function agentVersion(agent: Agent): ListMeta {
+		if (agent.status !== 'active') return null;
+		if (agent.version_status !== 'update_available' && agent.version_status !== 'unsupported') {
+			return null;
+		}
+		return {
+			text: t('hosts.meta.agent', { version: release(agent.agent_version) }),
+			icon: 'circle-arrow-up',
+			title: t('hosts.meta.agentUpdate', {
+				version: agent.agent_version,
+				latest: agent.control_plane_version
+			})
+		};
 	}
 
 	function meta(agent: Agent): ListMeta[] {
-		const update = agent.version_status === 'update_available' && agent.status === 'active';
 		return [
 			contact(agent),
-			`${agent.os} · ${agent.arch}`,
-			update
-				? t('hosts.meta.agentUpdate', {
-						version: agent.agent_version,
-						latest: agent.control_plane_version
-					})
-				: t('hosts.meta.agent', { version: agent.agent_version }),
-			labelsText(agent)
+			scripts(agent),
+			osFamily(agent.os),
+			agentVersion(agent),
+			{ tags: agent.labels.map((label) => ({ label })) }
 		];
 	}
 
@@ -338,10 +364,10 @@
 		if (!canWrite || agent.status !== 'active') return [];
 		return [
 			{
-				id: 'rename',
-				label: t('hosts.rename'),
+				id: 'edit',
+				label: t('hosts.edit'),
 				icon: 'tag',
-				onSelect: () => hostActions.openRename(agent)
+				onSelect: () => hostActions.openEdit(agent)
 			},
 			{
 				id: 'reregister',
@@ -464,12 +490,6 @@
 		void load();
 		return off;
 	});
-
-	// The server takes a label of 1 to 63 characters from a-z, 0-9 and the hyphen.
-	const MAX_LABEL = 63;
-	function checkLabel(label: string): string | null {
-		return /^[a-z0-9-]+$/.test(label) ? null : t('hosts.labelInvalid');
-	}
 
 	function openAdd(): void {
 		labels = [];
@@ -640,7 +660,7 @@
 		title={registeredHost
 			? t('hosts.registeredTitle')
 			: createdToken
-				? t('hosts.tokenTitle')
+				? t('hosts.installTitle')
 				: t('hosts.addTitle')}
 		description={createdToken ? undefined : t('hosts.addDescription')}
 		onsubmit={createdToken ? closeAdd : createToken}
@@ -652,11 +672,10 @@
 				title={t('hosts.registered', { name: registeredHost.hostname })}
 			/>
 		{:else if createdToken}
-			<Alert tone="attention" icon="key" title={t('tokens.valueOnceBody')}>
+			<Alert tone="attention" icon="key" title={t('hosts.commandOnce')}>
 				{t('hosts.tokenNote')}
 			</Alert>
-			<CopyField value={createdToken.token} label={t('hosts.tokenValue')} secret />
-			<CopyField value={installCommand} label={t('hosts.installCommand')} />
+			<InstallCommand token={createdToken.token} />
 		{:else}
 			{#if createError}
 				<Alert tone="danger" title={createError} />
@@ -669,7 +688,7 @@
 				placeholder={t('hosts.labelsPlaceholder')}
 				mono
 				maxLength={MAX_LABEL}
-				check={checkLabel}
+				check={labelProblem}
 			/>
 		{/if}
 		{#snippet footer()}

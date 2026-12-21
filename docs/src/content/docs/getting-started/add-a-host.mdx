@@ -6,19 +6,56 @@ description: Register a host with the control plane and check the connection.
 import Diagram from '../../../components/Diagram.astro';
 import Screen from '../../../components/Screen.astro';
 
-An agent registers by hand with a one-time enrollment token. A person on the host unpacks the agent package anywhere, for example in the Downloads folder, and runs one command. The command `register` does everything: it installs the agent, enrolls the host, starts the service and reports the connection.
+One command on the host installs the agent, enrolls the host, starts the service and reports the connection. The Web UI makes this command. It holds a one-time enrollment token.
+
+## Install the agent
+
+1. On the "Hosts" screen, select "Add host".
+2. If you use labels, enter them.
+3. Select "Show the command".
+4. Select the tab of the operating system: "Linux" or "Windows".
+5. Copy the command. The dialog shows it one time only.
+6. Run the command on the host. On Linux, use a terminal. On Windows, start PowerShell with "Run as administrator".
+
+<Screen name="hosts-add-command" alt="The dialog Add a host with the tabs Linux and Windows and the install command" />
+
+When the host is registered, the dialog shows "Host registered".
+
+The command downloads a script from the control plane and runs it:
+
+```sh
+curl -fsSL https://<control-plane>/download/agent-install.sh | sudo sh -s -- --url https://<control-plane> --token <token> --restic-source github
+```
+
+The script downloads the agent package from the same control plane and runs `register`. You can add each option of `register` at the end of the command.
+
+:::caution
+The script and the agent get the rights of `root` or Administrator, and they come from the control plane. Run the command only with a control plane that you trust. To verify the signature of the agent package first, [install it by hand](#the-registration-command).
+:::
+
+If too many hosts download at the same time, the script shows `The control plane is busy. Waiting.` It tries again for 10 minutes. See [Download limits](/restichub/reference/agent-packages/#download-limits).
+
+## A host without internet access
+
+The host needs access to the control plane only: to the web port and to the agent port. The agent package comes from the control plane. By default, the agent downloads restic from GitHub. An Admin can select the control plane instead:
+
+1. Open "Settings" → "Hosts" → "Agent installation".
+2. Turn on "Download restic from the control plane".
+3. Select "Save".
+
+The setting changes the install and update commands that the Web UI shows. It applies to the whole organization. It does not change a host that is already registered. See [The source of restic](/restichub/reference/agent-packages/#the-source-of-restic).
 
 ## The registration command
 
-The Web UI shows the command in the dialog "Add a host". Select "Add host" on the "Hosts" screen to open it. The command uses the control plane URL and the token. The dialog shows no path. Run the command in the folder of the package, where the unpacked agent is:
+To install the agent by hand, open "Install by hand" in the dialog. It gives the agent package and the command `register`. You can also take the package from a [verified release](/restichub/operations/verify-a-release/). Unpack the package anywhere, for example in the "Downloads" folder. Run the command in the folder of the package:
 
 ```sh
 sudo ./restichub-agent register --url https://<control-plane> --token <token>
 ```
 
-The installer adds no link on `PATH`. A later command therefore needs the full path of the installed agent, for example `/opt/restichub-agent/bin/restichub-agent status`. On Windows, start an elevated PowerShell in the folder of the package and run `.\restichub-agent.exe register --url https://<control-plane> --token <token>`.
+On Windows, start an elevated PowerShell in the folder of the package and run `.\restichub-agent.exe register --url https://<control-plane> --token <token>`. The installer adds no link on `PATH`. A later command therefore needs the full path of the installed agent, for example `/opt/restichub-agent/bin/restichub-agent status`.
 
-<Screen name="hosts-add-command" alt="The dialog Add a host with the enrollment token and the register command" />
+The options of `register`:
 
 - `--url` is the control plane URL. The scheme must be `https`.
 - `--token` is the one-time enrollment token. This is the usual way to pass the token.
@@ -28,13 +65,14 @@ The installer adds no link on `PATH`. A later command therefore needs the full p
 - `--force` replaces an existing identity. Use it to register the host again.
 - `--no-service` enrolls the host and installs no service. Run `install-service` later.
 - `--trust-server-scripts` turns on the local trust mode before the token is used. The control plane can then run any command on this host, as root or LocalSystem. Without this option the mode is off. See [Scripts](/restichub/guides/scripts/).
+- `--restic-source` is the source of restic: `github` or `control-plane`. The default is `github`.
 - `--restic-archive PATH`, `--restic-sums PATH` and `--restic-sums-sig PATH` give the restic release files of an offline host (see [The restic binary](/restichub/reference/agent-packages/#the-restic-binary)). Give all three or none.
 
 Run the command as `root` on Linux, or in an elevated PowerShell on Windows ("Run as administrator"). You can run it from any folder. The agent checks the rights, creates its directories and proves that it can write there before it contacts the control plane. A failed check does not use the token.
 
 Give the token with exactly one of `--token`, `--token-file` and `--token-stdin`. The command refuses to run when an agent identity already exists on the host, unless you pass `--force`.
 
-The command installs restic when the host has none. This step runs after the checks of the rights and the directories, and before the request to the control plane. A host without internet access and without the offline files fails here, and the token stays unused.
+The command installs restic when the host has none. This step runs after the checks of the rights and the directories, and before the request to the control plane. If the host cannot reach the source of restic, the command fails here, and the token stays unused.
 
 When the enrollment succeeds, the command starts the service and waits up to 60 seconds for the connection to the control plane. Then it prints a summary:
 
@@ -110,6 +148,7 @@ Add a repository and initialize it from this host. See [Add a repository](/resti
 
 - [Manual agent registration and service install](https://github.com/fgbm/restichub/blob/main/design/adr/0032-manual-agent-registration-and-service-install.md)
 - [Agent downloads restic](https://github.com/fgbm/restichub/blob/main/design/adr/0038-agent-downloads-restic.md)
+- [The control plane serves the agent and restic](https://github.com/fgbm/restichub/blob/main/design/adr/0057-control-plane-serves-the-agent-and-restic.md)
 - [Agent commands and files](/restichub/reference/agent-commands/)
 - [Agent logs](/restichub/reference/agent-logs/)
 - [Agent packages](/restichub/reference/agent-packages/)

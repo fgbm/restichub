@@ -1,5 +1,5 @@
 /*
- * The Hosts screen lists the pending registrations and renames a host (FR-ID-01, ADR-0026).
+ * The Hosts screen lists the pending registrations and edits a host (FR-ID-01, FR-ID-12, ADR-0026).
  *
  * The test replaces the session store, the toast store and the service, so it renders the
  * screen alone. The pending list keeps only a token that can still enroll a host, and only
@@ -9,6 +9,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/index.ts';
+import { bodyUnlocked } from '#lib/test/bodyLock.ts';
 import Hosts from './+page.svelte';
 
 const mocks = vi.hoisted(() => ({
@@ -18,10 +19,11 @@ const mocks = vi.hoisted(() => ({
 	getEnrollmentToken: vi.fn(),
 	createEnrollmentToken: vi.fn(),
 	revokeEnrollmentToken: vi.fn(),
-	renameAgent: vi.fn(),
+	editAgent: vi.fn(),
 	reenrollAgent: vi.fn(),
 	replaceAgent: vi.fn(),
 	searchAgents: vi.fn(),
+	getHostInstallation: vi.fn(),
 	pushToast: vi.fn()
 }));
 
@@ -78,10 +80,11 @@ vi.mock('#lib/api/index.ts', async (importOriginal) => {
 			getEnrollmentToken: mocks.getEnrollmentToken,
 			createEnrollmentToken: mocks.createEnrollmentToken,
 			revokeEnrollmentToken: mocks.revokeEnrollmentToken,
-			renameAgent: mocks.renameAgent,
+			editAgent: mocks.editAgent,
 			reenrollAgent: mocks.reenrollAgent,
 			replaceAgent: mocks.replaceAgent,
-			searchAgents: mocks.searchAgents
+			searchAgents: mocks.searchAgents,
+			getHostInstallation: mocks.getHostInstallation
 		}
 	};
 });
@@ -122,6 +125,7 @@ function agent(overrides: Record<string, unknown> = {}) {
 		superseded_certificate_used_at: null,
 		protocol_version: '1.1',
 		control_plane_version: '0.4.2',
+		supports_update: false,
 		version_status: 'current',
 		status: 'active',
 		online: true,
@@ -145,6 +149,7 @@ describe('the Hosts screen', () => {
 		mocks.hostRows.mockResolvedValue([]);
 		mocks.getAgent.mockRejectedValue(new Error('not found'));
 		mocks.listEnrollmentTokens.mockResolvedValue([]);
+		mocks.getHostInstallation.mockResolvedValue({ restic_source: 'github' });
 		// The server filters the page; each read takes the next rows that the test gives.
 		mocks.searchAgents.mockImplementation(async () => {
 			const items = await mocks.hostRows();
@@ -323,42 +328,55 @@ describe('the Hosts screen', () => {
 		).not.toBeInTheDocument();
 	});
 
-	it('renames a host and refuses an empty name', async () => {
+	it('ac_id_12 edits the name and the labels of a host and refuses an empty name', async () => {
 		const user = userEvent.setup();
-		mocks.hostRows.mockResolvedValue([agent()]);
-		mocks.renameAgent.mockResolvedValue(agent({ hostname: 'new-name' }));
+		mocks.hostRows.mockResolvedValue([agent({ labels: ['office'] })]);
+		mocks.editAgent.mockResolvedValue(agent({ hostname: 'new-name' }));
 		render(Hosts);
 
 		await screen.findByText('win-fs01');
 		await user.click(screen.getByRole('button', { name: 'More actions for win-fs01' }));
 		// The menu content of bits-ui is `visibility: hidden` in jsdom, so a role query cannot see
 		// the item. The text query ignores the visibility, as the component test does.
-		await user.click(await screen.findByText('Rename'));
+		await user.click(await screen.findByText('Edit'));
 
-		const dialog = await screen.findByRole('dialog');
-		const input = document.querySelector<HTMLInputElement>('#host-rename') as HTMLInputElement;
+		const dialog = await screen.findByRole('dialog', { name: 'Edit the host' });
+		const input = document.querySelector<HTMLInputElement>('#host-name') as HTMLInputElement;
 		expect(input.value).toBe('win-fs01');
 
 		await user.clear(input);
 		await user.type(input, '   ');
-		await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 		expect(await within(dialog).findByText('This field is required.')).toBeVisible();
 		expect(input).toHaveFocus();
-		expect(mocks.renameAgent).not.toHaveBeenCalled();
+		expect(mocks.editAgent).not.toHaveBeenCalled();
 
 		await user.clear(input);
 		await user.type(input, '  new-name  ');
-		await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+		const labels = within(dialog).getByLabelText('Labels');
+		await user.type(labels, 'Bad_label,');
+		expect(within(dialog).getByRole('alert')).toHaveTextContent(
+			'Bad_label: Use only the letters a-z, the digits 0-9 and the hyphen.'
+		);
+		await user.clear(labels);
+		await user.click(within(dialog).getByRole('button', { name: 'Remove office' }));
+		await user.type(labels, 'prod db ');
+		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-		await waitFor(() => expect(mocks.renameAgent).toHaveBeenCalledWith('a_01', 'new-name'));
+		await waitFor(() =>
+			expect(mocks.editAgent).toHaveBeenCalledWith('a_01', {
+				hostname: 'new-name',
+				labels: ['prod', 'db']
+			})
+		);
 	});
 
-	it('shows one link per host and the contact, the system and the agent in line 2', async () => {
+	it('shows one link per host and only the system and the labels of a usual host in line 2', async () => {
 		mocks.hostRows.mockResolvedValue([
 			agent({ id: 'a_01', hostname: 'win-fs01', labels: ['office', '1c', 'prod'] }),
 			agent({ id: 'a_02', hostname: 'srv-db-01', os: 'linux' })
 		]);
-		render(Hosts);
+		const { container } = render(Hosts);
 
 		await screen.findByText('win-fs01');
 		// The item holds one link: the host page (design/style/ui-principles.md, 2.3).
@@ -366,12 +384,41 @@ describe('the Hosts screen', () => {
 			expect.stringMatching(/\/hosts\/a_01$/),
 			expect.stringMatching(/\/hosts\/a_02$/)
 		]);
-		expect(screen.getAllByText(/^contact .* ago$/)).toHaveLength(2);
-		expect(screen.getByText('windows · amd64')).toBeInTheDocument();
-		expect(screen.getAllByText('agent 0.4.2')).toHaveLength(2);
-		expect(screen.getByText('office, 1c +1')).toBeInTheDocument();
+		const lines = [...container.querySelectorAll('.item__meta')].map((line) =>
+			line.textContent?.replace(/\s+/g, ' ').trim()
+		);
+		expect(lines).toEqual(['Windows · office1c +1', 'Linux']);
 		// A host in the usual state has no pill.
 		expect(document.querySelector('.status')).toBeNull();
+	});
+
+	it('shows the last contact only for a host that is offline', async () => {
+		mocks.hostRows.mockResolvedValue([
+			agent({ id: 'a_01', hostname: 'host-live' }),
+			agent({ id: 'a_02', hostname: 'host-down', online: false })
+		]);
+		render(Hosts);
+
+		await screen.findByText('host-down');
+		expect(screen.getAllByText(/^contact .* ago$/)).toHaveLength(1);
+	});
+
+	it('fr_hk_08 marks a host that runs server scripts and a host that refused them', async () => {
+		mocks.hostRows.mockResolvedValue([
+			agent({ id: 'a_01', hostname: 'host-off' }),
+			agent({ id: 'a_02', hostname: 'host-trusted', server_scripts: 'enabled' }),
+			agent({ id: 'a_03', hostname: 'host-refused', server_scripts: 'insecure' })
+		]);
+		const { container } = render(Hosts);
+
+		await screen.findByText('host-refused');
+		const chips = [...container.querySelectorAll('.item__chip')];
+		expect(chips.map((chip) => chip.textContent?.trim())).toEqual([
+			'Server scripts',
+			'Scripts: the setting file is not trusted'
+		]);
+		expect(chips[0]).not.toHaveClass('item__chip--warning');
+		expect(chips[1]).toHaveClass('item__chip--warning');
 	});
 
 	it('links the host name to the host page', async () => {
@@ -388,7 +435,7 @@ describe('the Hosts screen', () => {
 			agent({
 				id: 'a_02',
 				hostname: 'host-old',
-				agent_version: '0.3.0',
+				agent_version: '0.3.0+b1',
 				version_status: 'update_available'
 			}),
 			agent({
@@ -409,7 +456,13 @@ describe('the Hosts screen', () => {
 		render(Hosts);
 
 		await screen.findByText('host-refused');
-		expect(screen.getAllByText('agent 0.3.0, 0.4.2 is available')).toHaveLength(1);
+		// Only an agent that is not current shows its version, without the build metadata.
+		const versions = screen.getAllByText(/^agent /);
+		expect(versions.map((version) => version.textContent?.trim())).toEqual([
+			'agent 0.3.0',
+			'agent 0.1.0'
+		]);
+		expect(versions[0]).toHaveAttribute('title', 'agent 0.3.0+b1, 0.4.2 is available');
 		expect(screen.getByText('Agent too old', { selector: '.status' })).toBeInTheDocument();
 		expect(screen.getByText('Revoked', { selector: '.status' })).toBeInTheDocument();
 	});
@@ -516,6 +569,8 @@ describe('the Hosts screen', () => {
 		await screen.findByText('Re-register');
 		expect(screen.queryByText('Replace the old record')).not.toBeInTheDocument();
 		await user.keyboard('{Escape}');
+		await waitFor(() => expect(screen.queryByText('Re-register')).not.toBeInTheDocument());
+		await bodyUnlocked();
 
 		await user.click(screen.getByRole('button', { name: 'More actions for new-host' }));
 		await user.click(await screen.findByText('Replace the old record'));
@@ -526,7 +581,7 @@ describe('the Hosts screen', () => {
 		await waitFor(() => expect(mocks.replaceAgent).toHaveBeenCalledWith('a_02', 'a_01'));
 	});
 
-	it('issues a re-registration token and shows the command (FR-ID-01)', async () => {
+	it('ac_in_04 issues a re-registration token and shows the command (FR-ID-01)', async () => {
 		const user = userEvent.setup();
 		mocks.hostRows.mockResolvedValue([agent()]);
 		mocks.reenrollAgent.mockResolvedValue({
@@ -547,10 +602,10 @@ describe('the Hosts screen', () => {
 		await user.click(within(confirm).getByRole('button', { name: 'Create token' }));
 
 		await waitFor(() => expect(mocks.reenrollAgent).toHaveBeenCalledWith('a_01'));
-		const dialog = await screen.findByRole('dialog', { name: 'Copy the re-registration token' });
-		expect(
-			within(dialog).getByDisplayValue(/--force .*--token re_SECRETVALUE/)
-		).toBeInTheDocument();
+		const dialog = await screen.findByRole('dialog', { name: 'Register the host again' });
+		expect(await within(dialog).findByRole('code')).toHaveTextContent(
+			/agent-install\.ps1.* --token re_SECRETVALUE --force /
+		);
 	});
 
 	it('refreshes the list after a conflict on cancel (FR-ID-01)', async () => {
@@ -601,9 +656,9 @@ describe('the Hosts screen', () => {
 		await user.clear(field);
 		await user.click(within(dialog).getByRole('button', { name: 'Remove test' }));
 		await user.type(field, 'test ');
-		await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Show the command' }));
 
-		await within(dialog).findByDisplayValue('re_SECRETVALUE');
+		await within(dialog).findByRole('code');
 		expect(mocks.createEnrollmentToken).toHaveBeenCalledWith({ labels: ['timeweb', 'test'] });
 	});
 
@@ -622,9 +677,9 @@ describe('the Hosts screen', () => {
 
 		await user.click(await screen.findByRole('button', { name: 'Add host' }));
 		const dialog = await screen.findByRole('dialog');
-		await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Show the command' }));
 
-		await within(dialog).findByDisplayValue('re_SECRETVALUE');
+		await within(dialog).findByRole('code');
 		expect(mocks.createEnrollmentToken).toHaveBeenCalledWith({ labels: undefined });
 	});
 
@@ -656,13 +711,13 @@ describe('the Hosts screen', () => {
 
 			await user.click(await screen.findByRole('button', { name: 'Add host' }));
 			const dialog = await screen.findByRole('dialog');
-			await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
-			await within(dialog).findByDisplayValue('re_SECRETVALUE');
+			await user.click(within(dialog).getByRole('button', { name: 'Show the command' }));
+			await within(dialog).findByRole('code');
 
 			await vi.advanceTimersByTimeAsync(10_000);
 			await within(dialog).findByText('Host registered: brand-new');
 			expect(within(dialog).getByRole('heading', { name: 'Host registered' })).toBeInTheDocument();
-			expect(within(dialog).queryByText('Copy the enrollment token')).not.toBeInTheDocument();
+			expect(within(dialog).queryByRole('code')).not.toBeInTheDocument();
 			expect(mocks.getEnrollmentToken).toHaveBeenCalledTimes(1);
 			expect(mocks.getEnrollmentToken).toHaveBeenCalledWith('e_1');
 		} finally {

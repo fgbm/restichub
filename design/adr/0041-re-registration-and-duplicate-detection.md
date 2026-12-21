@@ -1,6 +1,6 @@
 # ADR-0041: Re-registration that keeps the agent ID, and duplicate detection
 
-- Status: accepted
+- Status: accepted. See [ADR-0058](0058-a-live-old-record-is-no-duplicate.md) for the pairs that show the warning and allow the replacement.
 - Date: 2026-10-15
 - Requirements: FR-ID-10, FR-ID-11, FR-ID-04, FR-ID-01
 - Extends: ADR-0026, ADR-0032

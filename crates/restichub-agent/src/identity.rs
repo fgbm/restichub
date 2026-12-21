@@ -50,6 +50,9 @@ pub(crate) fn trusted_names() -> Vec<(String, bool)> {
             crate::keys::KEY_UPDATES_FILE,
             crate::restic_store::RECORD_FILE,
             crate::journal::JOURNAL_FILE,
+            crate::update::PENDING,
+            crate::update::LAST,
+            crate::update::RESULT,
         ]
         .map(|file| (file.to_owned(), false)),
     );

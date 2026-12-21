@@ -159,6 +159,7 @@ async fn ac_pr_07_the_stored_copy_drops_the_snapshot_list() {
         vec![snapshots_step("repo-1"), check_step("repo-1")],
     );
     let live = run(&jobs, &job).await;
+    assert_eq!(live.result().steps[0].output, live.step("snapshots").output);
     assert!(matches!(
         live.step("snapshots").output,
         Some(Output::SnapshotList(_))

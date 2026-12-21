@@ -10,7 +10,7 @@ Bench S1 is the reference bench of `design/acceptance-criteria.md`, section 1.3.
 | `cp` | `restichub-cp` (built from `Dockerfile` in the repository root) | the control plane, single-tenant mode |
 | `rest-server` | `restic/rest-server:0.14.0` | the one repository of the bench, without authentication, on the bench network only |
 | `agent-a` | `restichub-bench-agent:0.18.1` | Linux agent hosts with restic 0.18.1 (10 by default) |
-| `agent-b` | `restichub-bench-agent:0.19.1` | Linux agent hosts with restic 0.19.1 (10 by default) |
+| `agent-b` | `restichub-bench-agent:0.20.0` | Linux agent hosts with restic 0.20.0 (10 by default) |
 
 Each agent host is a container with the real `restichub-agent` and a real, signed restic release. The agent enrolls itself with a one-time enrollment token: `bench.sh setup` writes one token for each host into `state/tokens`, and each host takes one token. Each host holds a data set in `/data` that changes each minute, so each backup reads new data.
 
@@ -41,7 +41,7 @@ Set the environment variables before `bench.sh setup`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AGENTS_A`, `AGENTS_B` | 10, 10 | hosts with restic 0.18.1 and 0.19.1 |
+| `AGENTS_A`, `AGENTS_B` | 10, 10 | hosts with restic 0.18.1 and 0.20.0 |
 | `PLAN_PERIOD_MIN` | 15 | minutes between two backups of one host; the start of each host shifts so the hosts do not start together |
 | `RETENTION_CRON` | `0 */2 * * *` | schedule of `forget` and `prune` |
 | `CHECK_CRON` | `30 3 * * *` | schedule of `check` |

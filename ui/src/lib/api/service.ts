@@ -37,11 +37,13 @@ import type {
 	CreateUserRequest,
 	CreatePlatformUserRequest,
 	EnrollmentToken,
+	HostInstallation,
 	HostParameters,
 	ParameterValueDef,
 	ReplaceAgentResponse,
 	EnrollmentTokenCreated,
 	EnrollmentTokenQuery,
+	About,
 	Instance,
 	Job,
 	JobActionRequest,
@@ -69,8 +71,9 @@ import type {
 	PreviewResponse,
 	PreviewScheduleRequest,
 	Profile,
+	ProfileImportResponse,
 	ProfileResponse,
-	RenameAgentRequest,
+	EditAgentRequest,
 	Repository,
 	RestoreRequest,
 	RepositoryListResponse,
@@ -120,6 +123,7 @@ export interface ApiService {
 	setup(request: SetupRequest): Promise<Me>;
 
 	instance(): Promise<Instance>;
+	about(): Promise<About>;
 
 	listUsers(): Promise<User[]>;
 	getUser(id: string): Promise<User>;
@@ -137,7 +141,8 @@ export interface ApiService {
 	/** One filtered, sorted page of the hosts, with the total (FR-UI-01). */
 	searchAgents(query: AgentQuery): Promise<AgentListResponse>;
 	getAgent(id: string): Promise<Agent>;
-	renameAgent(id: string, hostname: string): Promise<Agent>;
+	editAgent(id: string, changes: EditAgentRequest): Promise<Agent>;
+	updateAgent(id: string, version: string): Promise<void>;
 	revokeAgent(id: string): Promise<void>;
 	/** A token bound to the host: the enrollment keeps the identifier and the plans (FR-ID-01). */
 	reenrollAgent(id: string): Promise<EnrollmentTokenCreated>;
@@ -204,6 +209,8 @@ export interface ApiService {
 	profileUsage(id: string): Promise<UsageView>;
 	/** The compiled steps of a profile draft for one agent, with masked secrets (FR-PF-04). */
 	previewProfile(request: PreviewRequest): Promise<PreviewResponse>;
+	/** Checks a profile document in YAML and gives the new profile. Stores nothing. */
+	validateProfileImport(yaml: string): Promise<ProfileImportResponse>;
 
 	/** The plans of the tenant (FR-SC-01). */
 	listPlans(): Promise<Plan[]>;
@@ -261,6 +268,9 @@ export interface ApiService {
 	/** The setting of each alert kind (FR-MN-03). */
 	listAlertRules(): Promise<AlertRule[]>;
 	updateAlertRules(request: UpdateAlertRulesRequest): Promise<AlertRule[]>;
+	/** Only an Admin reads and changes it (FR-IN-11). */
+	getHostInstallation(): Promise<HostInstallation>;
+	updateHostInstallation(request: HostInstallation): Promise<HostInstallation>;
 	/** The notification channels of the organization (FR-MN-04). */
 	listChannels(): Promise<ChannelList>;
 	createChannel(request: CreateChannelRequest): Promise<ChannelSaved>;
@@ -321,6 +331,7 @@ const httpService: ApiService = {
 	setup: (request) => api.post<Me>(endpoints.setup.create, request),
 
 	instance: () => api.get<Instance>(endpoints.instance),
+	about: () => api.get<About>(endpoints.about),
 
 	listUsers: () =>
 		api.get<UserListResponse>(endpoints.users.list).then((response) => response.items),
@@ -341,8 +352,8 @@ const httpService: ApiService = {
 			query: { ...query, facets: query.facets ? 'true' : undefined }
 		}),
 	getAgent: (id) => api.get<Agent>(endpoints.agents.byId(id)),
-	renameAgent: (id, hostname) =>
-		api.patch<Agent>(endpoints.agents.byId(id), { hostname } satisfies RenameAgentRequest),
+	editAgent: (id, changes) => api.patch<Agent>(endpoints.agents.byId(id), changes),
+	updateAgent: (id, version) => api.post<void>(endpoints.agents.update(id), { version }),
 	revokeAgent: (id) => api.post<void>(endpoints.agents.revoke(id)),
 	reenrollAgent: (id) => api.post<EnrollmentTokenCreated>(endpoints.agents.reenroll(id), {}),
 	replaceAgent: (id, oldAgentId) =>
@@ -404,6 +415,8 @@ const httpService: ApiService = {
 	deleteProfile: (id) => api.delete<void>(endpoints.profiles.byId(id)),
 	profileUsage: (id) => api.get<UsageView>(endpoints.profiles.usage(id)),
 	previewProfile: (request) => api.post<PreviewResponse>(endpoints.profiles.preview, request),
+	validateProfileImport: (yaml) =>
+		api.post<ProfileImportResponse>(endpoints.profiles.importValidate, { yaml }),
 
 	listPlans: () => allPages<Plan>(endpoints.plans.list),
 	createPlan: (request) => api.post<PlanResponse>(endpoints.plans.create, request),
@@ -468,6 +481,9 @@ const httpService: ApiService = {
 		api
 			.put<{ items: AlertRule[] }>(endpoints.alerts.rules, request)
 			.then((response) => response.items),
+	getHostInstallation: () => api.get<HostInstallation>(endpoints.hostInstallation),
+	updateHostInstallation: (request) =>
+		api.put<HostInstallation>(endpoints.hostInstallation, request),
 	listChannels: () => api.get<ChannelList>(endpoints.channels.list),
 	createChannel: (request) => api.post<ChannelSaved>(endpoints.channels.create, request),
 	updateChannel: (id, request) => api.patch<ChannelSaved>(endpoints.channels.byId(id), request),

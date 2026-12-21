@@ -1,4 +1,4 @@
-//! The agent registry endpoints (ADR-0026, FR-ID-04, FR-TN-01).
+//! The agent registry endpoints (ADR-0026, FR-ID-04, FR-ID-12, FR-TN-01).
 
 mod common;
 
@@ -253,6 +253,124 @@ async fn an_agent_rename_writes_an_audit_record_only_on_a_change() {
         page.get("items").and_then(Value::as_array).map(Vec::len),
         Some(1)
     );
+
+    db.cleanup().await;
+}
+
+async fn agent_update_records(app: &axum::Router, cookie: &str) -> Vec<Value> {
+    let (status, _, page) = send(
+        app,
+        request(
+            "GET",
+            "/api/v1/audit?action=agent_update",
+            Some(cookie),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    page.get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_else(|| panic!("no items"))
+}
+
+#[tokio::test]
+async fn ac_id_12_an_admin_changes_the_labels_of_a_host() {
+    let Some(db) = common::test_db().await else {
+        return;
+    };
+    let tenant = create_tenant(db.database(), "agents-labels").await;
+    let agent = seed_agent(db.database(), tenant, "host-1").await;
+    let admin = seed_session(db.database(), tenant, "admin", "admin").await;
+    let viewer = seed_session(db.database(), tenant, "viewer", "viewer").await;
+    let app = app(db.database());
+    let path = format!("/api/v1/agents/{agent}");
+
+    let (status, _, _) = send(
+        &app,
+        request(
+            "PATCH",
+            &path,
+            Some(&viewer),
+            Some(json!({"labels": ["prod"]})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _, body) = send(
+        &app,
+        request(
+            "PATCH",
+            &path,
+            Some(&admin),
+            Some(json!({"labels": ["prod", "db", "prod"]})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["labels"], json!(["prod", "db"]));
+    assert_eq!(body["hostname"], "host-1");
+    let records = agent_update_records(&app, &admin).await;
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].pointer("/diff/labels/new"),
+        Some(&json!(["prod", "db"]))
+    );
+    assert_eq!(records[0].pointer("/diff/labels/old"), Some(&json!([])));
+    assert_eq!(records[0].pointer("/diff/hostname"), None);
+
+    let (status, _, problem) = send(
+        &app,
+        request(
+            "PATCH",
+            &path,
+            Some(&admin),
+            Some(json!({"labels": ["env=prod"]})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(problem["field"], "labels", "{problem}");
+
+    // The same labels and a rename without labels keep the labels and record only the change.
+    let (status, _, body) = send(
+        &app,
+        request(
+            "PATCH",
+            &path,
+            Some(&admin),
+            Some(json!({"labels": ["prod", "db"]})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["labels"], json!(["prod", "db"]));
+    assert_eq!(agent_update_records(&app, &admin).await.len(), 1);
+    let (status, _, body) = send(
+        &app,
+        request(
+            "PATCH",
+            &path,
+            Some(&admin),
+            Some(json!({"hostname": "host-2"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["labels"], json!(["prod", "db"]));
+    let records = agent_update_records(&app, &admin).await;
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].pointer("/diff/labels"), None);
+
+    let (status, _, body) = send(
+        &app,
+        request("PATCH", &path, Some(&admin), Some(json!({"labels": []}))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["labels"], json!([]));
 
     db.cleanup().await;
 }

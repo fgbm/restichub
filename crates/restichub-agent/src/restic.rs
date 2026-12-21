@@ -116,10 +116,26 @@ pub(crate) fn check_hash(path: &Path, expected_hex: &str) -> Result<()> {
     Ok(())
 }
 
-fn digest_at(path: &Path) -> Result<Vec<u8>> {
-    let bytes = std::fs::read(path)
+fn digest_at(path: &Path) -> Result<[u8; 32]> {
+    let file = std::fs::File::open(path)
         .with_context(|| format!("cannot read the restic binary at {}", path.display()))?;
-    Ok(Sha256::digest(&bytes).to_vec())
+    digest_of(&file).with_context(|| format!("cannot read the restic binary at {}", path.display()))
+}
+
+pub(crate) fn digest_of(mut file: &std::fs::File) -> std::io::Result<[u8; 32]> {
+    use std::io::{ErrorKind, Read as _};
+
+    // A worker must not retain an allocation the size of restic after each job (FR-AG-14).
+    let mut buffer = vec![0_u8; 64 * 1024];
+    let mut hash = Sha256::new();
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return Ok(hash.finalize().into()),
+            Ok(count) => hash.update(&buffer[..count]),
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 fn mismatch(actual: &[u8], expected_hex: &str) -> Option<String> {
@@ -180,6 +196,18 @@ mod tests {
     }
 
     #[test]
+    fn ac_ag_11_the_hash_includes_the_last_partial_block() {
+        let mut bytes = vec![7; 2 * 64 * 1024 + 1];
+        let path = temp_file("blocks", &bytes);
+        let expected = hex(&Sha256::digest(&bytes));
+        verify_hash(&path, &expected).expect("all blocks match");
+        *bytes.last_mut().expect("last byte") = 8;
+        std::fs::write(&path, &bytes).expect("change the last byte");
+        verify_hash(&path, &expected).expect_err("a changed tail must fail");
+        std::fs::remove_file(path).expect("remove the test file");
+    }
+
+    #[test]
     fn ac_ag_11_refuses_a_different_binary() {
         let path = temp_file("bad", b"restic bytes");
         let expected = hex(&Sha256::digest(b"another binary"));
@@ -219,7 +247,11 @@ mod tests {
             sha256: hex(&Sha256::digest(b"restic bytes")),
         };
         layout
-            .install(&release, &|_| Ok("0.19.1".to_owned()))
+            .install(
+                &release,
+                &|_| Ok("0.19.1".to_owned()),
+                crate::restic_release::ResticSource::default(),
+            )
             .expect("install");
         let restic = ResticBinary::installed(&layout).expect("installed");
         restic.verify().expect("the installed binary matches");

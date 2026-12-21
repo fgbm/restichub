@@ -15,10 +15,12 @@ const mocks = vi.hoisted(() => ({
 	listJobs: vi.fn(),
 	listPlans: vi.fn(),
 	listAlerts: vi.fn(),
-	renameAgent: vi.fn(),
+	editAgent: vi.fn(),
+	updateAgent: vi.fn(),
 	getAgentParameters: vi.fn(),
 	replaceAgentParameters: vi.fn(),
 	listSecrets: vi.fn(),
+	getHostInstallation: vi.fn(),
 	pushToast: vi.fn()
 }));
 
@@ -62,10 +64,12 @@ vi.mock('#lib/api/index.ts', async (importOriginal) => {
 			listJobs: mocks.listJobs,
 			listPlans: mocks.listPlans,
 			listAlerts: mocks.listAlerts,
-			renameAgent: mocks.renameAgent,
+			editAgent: mocks.editAgent,
+			updateAgent: mocks.updateAgent,
 			getAgentParameters: mocks.getAgentParameters,
 			replaceAgentParameters: mocks.replaceAgentParameters,
-			listSecrets: mocks.listSecrets
+			listSecrets: mocks.listSecrets,
+			getHostInstallation: mocks.getHostInstallation
 		}
 	};
 });
@@ -81,6 +85,7 @@ function agent(overrides: Record<string, unknown> = {}) {
 		agent_version: '0.4.2',
 		restic_version: '0.17.0',
 		control_plane_version: '0.4.2',
+		supports_update: false,
 		version_status: 'current',
 		status: 'active',
 		online: true,
@@ -114,6 +119,7 @@ describe('the host page', () => {
 		mocks.getAgentParameters.mockResolvedValue({ agent_id: 'a_01', parameters: [] });
 		mocks.replaceAgentParameters.mockResolvedValue({ agent_id: 'a_01', parameters: [] });
 		mocks.listSecrets.mockResolvedValue([]);
+		mocks.getHostInstallation.mockResolvedValue({ restic_source: 'control_plane' });
 	});
 
 	it('shows the properties, the restore directories and the rule for the targets', async () => {
@@ -197,7 +203,11 @@ describe('the host page', () => {
 		render(HostPage, { hostId: 'a_01' });
 
 		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
-		expect(screen.getByDisplayValue(/trust-server-scripts --enable/)).toBeInTheDocument();
+		expect(
+			screen.getByDisplayValue(
+				'sudo /opt/restichub-agent/bin/restichub-agent trust-server-scripts --enable'
+			)
+		).toBeInTheDocument();
 	});
 
 	it('shows the recent jobs and the plans of the host with their links', async () => {
@@ -253,20 +263,26 @@ describe('the host page', () => {
 		expect(await screen.findByRole('dialog', { name: 'Replace the old record?' })).toBeVisible();
 	});
 
-	it('renames the host in a small dialog and reads the host again', async () => {
+	it('ac_id_12 edits the host in a small dialog and reads the host again', async () => {
 		const user = userEvent.setup();
-		mocks.renameAgent.mockResolvedValue(agent({ hostname: 'srv-db-02' }));
+		mocks.editAgent.mockResolvedValue(agent({ hostname: 'srv-db-02' }));
 		render(HostPage, { hostId: 'a_01' });
 
 		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
-		await user.click(screen.getByRole('button', { name: 'Rename' }));
-		const dialog = await screen.findByRole('dialog', { name: 'Rename the host' });
+		await user.click(screen.getByRole('button', { name: 'Edit' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Edit the host' });
 		const field = within(dialog).getByLabelText(/Host name/);
 		await user.clear(field);
 		await user.type(field, 'srv-db-02');
-		await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Remove db' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-		await waitFor(() => expect(mocks.renameAgent).toHaveBeenCalledWith('a_01', 'srv-db-02'));
+		await waitFor(() =>
+			expect(mocks.editAgent).toHaveBeenCalledWith('a_01', {
+				hostname: 'srv-db-02',
+				labels: ['prod']
+			})
+		);
 		await waitFor(() => expect(mocks.getAgent.mock.calls.length).toBeGreaterThan(1));
 	});
 
@@ -282,12 +298,77 @@ describe('the host page', () => {
 		expect(within(danger).getByRole('button', { name: 'Revoke agent' })).toBeInTheDocument();
 	});
 
+	it('ac_ag_16 confirms the host and release before it requests an update', async () => {
+		const user = userEvent.setup();
+		const item = agent({
+			version_status: 'update_available',
+			supports_update: true,
+			control_plane_version: '0.5.0'
+		});
+		mocks.getAgent.mockResolvedValue(item);
+		render(HostPage, { hostId: 'a_01' });
+		await user.click(await screen.findByRole('button', { name: 'Update agent' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Update agent' });
+		expect(dialog).toHaveTextContent('Install version 0.5.0 on srv-db-01?');
+		expect(mocks.updateAgent).not.toHaveBeenCalled();
+		mocks.getAgent.mockResolvedValue({ ...item, update_status: 'pending' });
+		await user.click(within(dialog).getByRole('button', { name: 'Update agent' }));
+		expect(mocks.updateAgent).toHaveBeenCalledWith('a_01', '0.5.0');
+		expect(await screen.findByText('Update in progress')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Update agent' })).not.toBeInTheDocument();
+	});
+
+	it.each([
+		['admin', false, true],
+		['admin', true, false],
+		['operator', true, true]
+	] as const)(
+		'ac_ag_16 checks the role %s, connection %s and update support %s',
+		async (role, online, supports_update) => {
+			session.role = role;
+			mocks.getAgent.mockResolvedValue(
+				agent({ version_status: 'update_available', online, supports_update })
+			);
+			render(HostPage, { hostId: 'a_01' });
+			await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+			expect(screen.queryByRole('button', { name: 'Update agent' })).not.toBeInTheDocument();
+		}
+	);
+	it.each(['update_available', 'unsupported'])(
+		'ac_in_09 shows an Admin the update command for the version state %s',
+		async (version_status) => {
+			const user = userEvent.setup();
+			mocks.getAgent.mockResolvedValue(agent({ version_status }));
+			render(HostPage, { hostId: 'a_01' });
+
+			await user.click(await screen.findByRole('button', { name: 'How to update' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Update the agent on the host' });
+			const command = await within(dialog).findByRole('code');
+			expect(command).toHaveTextContent(/agent-install\.sh .* --restic-source control-plane$/);
+			expect(command).not.toHaveTextContent('--token');
+		}
+	);
+
+	it('ac_in_09 hides the update command from the other roles and for a current agent', async () => {
+		const { unmount } = render(HostPage, { hostId: 'a_01' });
+		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+		expect(screen.queryByRole('button', { name: 'How to update' })).not.toBeInTheDocument();
+		unmount();
+
+		session.role = 'operator';
+		mocks.getAgent.mockResolvedValue(agent({ version_status: 'unsupported' }));
+		render(HostPage, { hostId: 'a_01' });
+		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+		expect(screen.queryByRole('button', { name: 'How to update' })).not.toBeInTheDocument();
+		expect(mocks.getHostInstallation).not.toHaveBeenCalled();
+	});
+
 	it('hides the write actions from a viewer', async () => {
 		session.role = 'viewer';
 		render(HostPage, { hostId: 'a_01' });
 
 		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
-		expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
 		expect(screen.queryByText('Dangerous actions')).not.toBeInTheDocument();
 	});
 
@@ -298,7 +379,7 @@ describe('the host page', () => {
 		expect(
 			await screen.findByText('This host is revoked. It does not connect any more.')
 		).toBeVisible();
-		expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
 	});
 
 	it('shows the connection of a host from the agent view, not from the dashboard', async () => {
@@ -450,7 +531,8 @@ describe('the parameter values of a host (FR-PF-10 to FR-PF-12, ADR-0047)', () =
 		mocks.replaceAgentParameters.mockRejectedValue(
 			new ApiError({
 				status: 400,
-				code: 'parameter_missing_in_plans',
+				code: 'invalid_argument',
+				reason: 'parameter_missing_in_plans',
 				title: 'Bad Request',
 				field: 'parameters',
 				parameters: ['pg_dir'],
@@ -473,6 +555,24 @@ describe('the parameter values of a host (FR-PF-10 to FR-PF-12, ADR-0047)', () =
 			'href',
 			'/(app)/plans/pl_1'
 		);
+	});
+
+	it('fr_pf_11_shows_a_refusal_that_names_no_value', async () => {
+		const user = userEvent.setup();
+		mocks.getAgentParameters.mockResolvedValue({ agent_id: 'a_01', parameters: [row()] });
+		mocks.replaceAgentParameters.mockRejectedValue(
+			new ApiError({ status: 403, code: 'forbidden', title: 'Forbidden' })
+		);
+		render(HostPage, { hostId: 'a_01' });
+		await screen.findByRole('heading', { level: 1, name: 'srv-db-01' });
+
+		await openSection(user);
+		await user.type(screen.getByLabelText('Value of pg_dir'), '/srv/db');
+		await user.click(screen.getByRole('button', { name: 'Save the values' }));
+
+		expect(
+			await screen.findByText(/^You do not have permission for this operation/)
+		).toBeInTheDocument();
 	});
 
 	it('fr_pf_10_removes_a_value_that_no_profile_needs', async () => {

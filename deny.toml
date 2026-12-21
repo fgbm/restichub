@@ -6,6 +6,10 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known vulnerability; #487 replaces it" },
+  { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained, with no known vulnerability; #487 replaces it" },
+]
 
 [licenses]
 version = 2

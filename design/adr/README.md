@@ -43,18 +43,25 @@ To write a new record, copy [0000-template.md](0000-template.md) and use the nex
 | [0035](0035-restore-and-snapshot-browsing.md) | Restore and snapshot browsing | accepted |
 | [0036](0036-alerts-and-notification-channels.md) | Alerts, notification channels and the recovery point objective | accepted, the closing of a one-time job alert amended by ADR-0050, the reconnect grace of the absence tests amended by ADR-0052 |
 | [0037](0037-server-scripts-on-trusted-hosts.md) | Server scripts on trusted hosts | accepted |
-| [0038](0038-agent-downloads-restic.md) | The agent downloads restic | accepted |
+| [0038](0038-agent-downloads-restic.md) | The agent downloads restic | accepted, the section "Source" changed by ADR-0057 |
 | [0039](0039-stall-watchdog-instead-of-job-time-limit.md) | A stall watchdog instead of a fixed job time limit | accepted, the grace for a fresh job superseded by ADR-0043, the rule of progress of a backup and a restore refined by ADR-0051 |
 | [0040](0040-remove-allow-list-hooks.md) | Remove the allow-list hooks | accepted |
-| [0041](0041-re-registration-and-duplicate-detection.md) | Re-registration that keeps the agent ID, and duplicate detection | accepted |
+| [0041](0041-re-registration-and-duplicate-detection.md) | Re-registration that keeps the agent ID, and duplicate detection | accepted, the pairs that count as a duplicate amended by ADR-0058 |
 | [0042](0042-agent-log-spool-and-acknowledgements.md) | The agent log spool and the log acknowledgements | accepted |
 | [0043](0043-no-grace-for-unlisted-running-jobs.md) | No grace for a running job that the hello omits | accepted |
 | [0044](0044-host-online-state.md) | The host online state is an open stream recorded in the database | accepted, the threshold of the alert "Host offline" amended by ADR-0052 |
 | [0045](0045-repository-roots-for-local-repositories.md) | Repository roots for local repositories | accepted |
 | [0046](0046-local-repository-bound-to-its-host.md) | A local repository is bound to its host | accepted, partly amended by ADR-0047 (the plan holds the repository) |
-| [0047](0047-repository-in-the-plan-and-profile-parameters.md) | The repository in the plan, and profile parameters | accepted |
+| [0047](0047-repository-in-the-plan-and-profile-parameters.md) | The repository in the plan, and profile parameters | accepted, amended on 2026-12-14 (an Admin can change the labels) |
 | [0048](0048-administrator-access-entries-on-windows.md) | Self-repair of administrator access entries on Windows | accepted, decision 3 superseded by ADR-0049 (the identity directory) |
 | [0049](0049-heal-the-identity-directory-of-an-administrator.md) | Heal the administrator entry on the identity directory | accepted |
 | [0050](0050-closing-of-a-one-time-job-alert.md) | The closing of a one-time job alert | accepted |
 | [0051](0051-a-restic-retry-is-not-progress.md) | A retry of restic is not progress | accepted |
 | [0052](0052-reconnect-grace-of-the-absence-tests.md) | The reconnect grace of the absence tests | accepted |
+| [0053](0053-server-scripts-outside-the-agent-sandbox.md) | A server script runs in a transient systemd unit | accepted |
+| [0054](0054-about-restichub-endpoint.md) | The About ResticHub endpoint and its role boundary | accepted, decision 5 superseded by ADR-0055 (the environment of the server and the disclosure of the answer) |
+| [0055](0055-about-environment.md) | The environment of the server in the About ResticHub answer | accepted, supersedes decision 5 of ADR-0054 |
+| [0056](0056-install-from-a-release-archive.md) | The control plane installs from a release archive with one script | accepted |
+| [0057](0057-control-plane-serves-the-agent-and-restic.md) | The control plane serves the agent and restic to the hosts | accepted, changes the section "Source" of ADR-0038 |
+| [0058](0058-a-live-old-record-is-no-duplicate.md) | A live old record is not a duplicate | accepted |
+| [0059](0059-agent-update-from-the-host-page.md) | An Admin starts an agent update from the host page | accepted, supersedes decision 10 of ADR-0057 |

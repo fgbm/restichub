@@ -5,7 +5,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '#lib/api/index.ts';
+import { ApiError, type ApiProblem } from '#lib/api/index.ts';
 import { setLocale } from '#lib/i18n/index.ts';
 
 afterEach(() => setLocale('en'));
@@ -310,6 +310,25 @@ describe('the plan page', () => {
 		expect(screen.getByText(/Its path is on the host nas-01 only/)).toBeInTheDocument();
 	});
 
+	it('ac_pf_15 does not let a person select a host of another system', async () => {
+		mocks.listProfiles.mockResolvedValue([
+			{ id: 'p_1', name: 'win-files', paths: { windows: ['C:\\Data'] }, retention: null }
+		]);
+		mocks.listAgents.mockResolvedValue([
+			agent('a_1', 'win-fs01'),
+			{ ...agent('a_3', 'db-01'), os: 'linux' }
+		]);
+		const user = userEvent.setup();
+		render(PlanEditor);
+
+		await pickProfile(user, 'win-files');
+		await openHosts(user);
+		const linux = optionOf('db-01');
+		expect(linux).toHaveAttribute('data-disabled');
+		expect(linux).toHaveAccessibleDescription(/The profile is for Windows only/);
+		expect(optionOf('win-fs01')).not.toHaveAttribute('data-disabled');
+	});
+
 	it('ac_rp_07 keeps the host of a stored plan on another host and shows the error', async () => {
 		mocks.listAgents.mockResolvedValue([agent('a_1', 'win-fs01'), agent('a_3', 'nas-01')]);
 		mocks.listRepositories.mockResolvedValue([
@@ -600,6 +619,47 @@ describe('the plan page', () => {
 		expect(await screen.findByText('The format is not valid.')).toBeInTheDocument();
 		expect(input('#plan-cron')).toBeVisible();
 		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
+	async function refuse(problem: { code: string; status: number } & Partial<ApiProblem>) {
+		const user = userEvent.setup();
+		mocks.updatePlan.mockRejectedValue(new ApiError({ title: 'Bad Request', ...problem }));
+		render(PlanEditor, { planId: 'pl_1' });
+		await screen.findByRole('heading', { level: 1, name: 'nightly-web' });
+		await user.type(input('#plan-name'), '-2');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+	}
+
+	it('fr_sc_01 shows a refusal that names no field', async () => {
+		await refuse({ status: 409, code: 'conflict' });
+		expect(await screen.findByText(/^The record already exists/)).toBeInTheDocument();
+	});
+
+	it('fr_pf_05 says that the profile does not fit the host', async () => {
+		await refuse({
+			status: 400,
+			code: 'invalid_argument',
+			field: 'options.use_fs_snapshot',
+			reason: 'unsupported'
+		});
+		expect(
+			await screen.findByText(
+				'The profile does not fit the host. Backup options: The target host does not support this setting.'
+			)
+		).toBeInTheDocument();
+	});
+
+	it('ac_pf_06 names the parameter that the control plane misses', async () => {
+		await refuse({
+			status: 400,
+			code: 'invalid_argument',
+			field: 'parameter_values',
+			reason: 'parameter_missing',
+			parameters: ['pg_host']
+		});
+		expect(
+			await screen.findByText('The plan cannot be saved: the parameter pg_host has no value.')
+		).toBeInTheDocument();
 	});
 
 	it('fr_sc_01 previews the next runs of the form schedule with UTC in the tooltip', async () => {

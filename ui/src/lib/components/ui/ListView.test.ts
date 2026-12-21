@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { Agent } from '#lib/api/index.ts';
 import { hostState, iconOf, pillOf } from '#lib/vocabulary.ts';
@@ -67,6 +68,66 @@ describe('ListView', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'item-0' }));
 		expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'i0' }));
 		expect(screen.queryByRole('link')).toBeNull();
+	});
+
+	it('opens the record from a click on the item, but not from a selection or a control', async () => {
+		const copy = action('Copy');
+		render(ListView<Item>, {
+			props: {
+				...base,
+				items: items(1),
+				href: (item: Item) => `/hosts/${item.id}`,
+				meta: () => ['Linux'],
+				actions: () => [copy]
+			}
+		});
+		const follow = vi.fn((event: Event) => event.preventDefault());
+		screen.getByRole('link', { name: 'item-0' }).addEventListener('click', follow);
+		const field = screen.getByText('Linux');
+
+		await userEvent.click(field);
+		expect(follow).toHaveBeenCalledTimes(1);
+
+		window.getSelection()?.selectAllChildren(field);
+		field.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		window.getSelection()?.removeAllRanges();
+		expect(follow).toHaveBeenCalledTimes(1);
+
+		await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+		expect(copy.onSelect).toHaveBeenCalledTimes(1);
+		expect(follow).toHaveBeenCalledTimes(1);
+	});
+
+	it('opens a new tab from a Ctrl-click or a middle click on the item', () => {
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		render(ListView<Item>, {
+			props: {
+				...base,
+				items: items(1),
+				href: (item: Item) => `/hosts/${item.id}`,
+				meta: () => ['Linux']
+			}
+		});
+		const field = screen.getByText('Linux');
+
+		field.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+		field.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+
+		expect(open).toHaveBeenCalledTimes(2);
+		expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/hosts\/i0$/), '_blank', 'noopener');
+		open.mockRestore();
+	});
+
+	it('opens the side panel from a click on the item', async () => {
+		const onOpen = vi.fn();
+		render(ListView<Item>, { props: { ...base, items: items(1), onOpen, meta: () => ['Linux'] } });
+		await userEvent.click(screen.getByText('Linux'));
+		expect(onOpen).toHaveBeenCalledTimes(1);
+	});
+
+	it('leaves an item without a record page or a side panel inert', () => {
+		const { container } = render(ListView<Item>, { props: { ...base, items: items(1) } });
+		expect(container.querySelector('li.item')).not.toHaveClass('item--opens');
 	});
 
 	it('shows one or two actions as icon buttons and three or more as one … button', () => {
@@ -143,6 +204,68 @@ describe('ListView', () => {
 		expect(container.querySelector('.item__field--aside')).toHaveTextContent('4 min 12 s');
 	});
 
+	it('a_snapshot_row_folds_the_tags_that_do_not_fit', async () => {
+		const user = userEvent.setup();
+		const meta = (): ListMeta[] => [
+			{
+				tags: [
+					{
+						label: 'Office files',
+						tone: 'running' as const,
+						href: '/profiles/p_1',
+						title: 'Open profile «Office files»'
+					},
+					{ label: 'daily' },
+					{ label: 'monthly' },
+					{ label: 'offsite' }
+				]
+			}
+		];
+		const { container } = render(ListView<Item>, { props: { ...base, items: items(1), meta } });
+
+		const line = [...container.querySelectorAll('.item__meta .item__tag')];
+		expect(line.map((chip) => chip.textContent)).toEqual(['Office files', 'daily', '+2']);
+		expect(container.querySelector('.item__meta a.item__tag')).toHaveAttribute(
+			'href',
+			'/profiles/p_1'
+		);
+
+		// The visible "+2" is the accessible name of the chip, as WCAG 2.5.3 requires.
+		const more = screen.getByRole('button', { name: /\+2/ });
+		expect(more.querySelector('.item__tag')).toHaveAttribute('title', 'Show all tags (4)');
+		more.focus();
+		await user.keyboard('{Enter}');
+
+		const all = [...document.querySelectorAll('.item__tags--all .item__tag')];
+		expect(all.map((chip) => chip.textContent)).toEqual([
+			'Office files',
+			'daily',
+			'monthly',
+			'offsite'
+		]);
+		expect(all[0]).toHaveAttribute('href', '/profiles/p_1');
+	});
+
+	it('keeps the text of a field without tags', () => {
+		const meta = (): ListMeta[] => [{ text: 'daily', tags: [] }, 'a1b2c3d4'];
+		const { container } = render(ListView<Item>, { props: { ...base, items: items(1), meta } });
+		const fields = [...container.querySelectorAll('.item__field')];
+		expect(fields.map((field) => field.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+			'daily',
+			'· a1b2c3d4'
+		]);
+	});
+
+	it('colors only a chip with the warning tone', () => {
+		const meta = (): ListMeta[] => [
+			{ text: 'Scripts refused', icon: 'alert', tone: 'warning' },
+			{ text: 'Server scripts', icon: 'terminal' }
+		];
+		render(ListView<Item>, { props: { ...base, items: items(1), meta } });
+		expect(screen.getByText('Scripts refused')).toHaveClass('item__chip--warning');
+		expect(screen.getByText('Server scripts')).not.toHaveClass('item__chip--warning');
+	});
+
 	it('puts a heading before the first item of each group', () => {
 		const list: Item[] = [
 			{ id: 'a', name: '09:43', at: 'Today' },
@@ -174,10 +297,39 @@ describe('ListView', () => {
 		expect(onReset).toHaveBeenCalledOnce();
 	});
 
-	it('shows placeholder items while it loads', () => {
-		const { container } = render(ListView<Item>, { props: { ...base, items: [], loading: true } });
-		expect(container.querySelector('ul.list')).toHaveAttribute('aria-busy', 'true');
-		expect(container.querySelectorAll('.item--skeleton').length).toBeGreaterThan(0);
+	it('shows placeholder items only when the load lasts longer than the delay', async () => {
+		vi.useFakeTimers();
+		try {
+			const { container } = render(ListView<Item>, {
+				props: { ...base, items: [], loading: true }
+			});
+			expect(container.querySelector('.item--skeleton')).toBeNull();
+
+			await vi.advanceTimersByTimeAsync(200);
+			await tick();
+
+			expect(container.querySelector('ul.list')).toHaveAttribute('aria-busy', 'true');
+			expect(container.querySelectorAll('.item--skeleton').length).toBeGreaterThan(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('shows no placeholder when the load ends at once', async () => {
+		vi.useFakeTimers();
+		try {
+			const { container, rerender } = render(ListView<Item>, {
+				props: { ...base, items: [], loading: true }
+			});
+			await rerender({ ...base, items: items(2), loading: false });
+
+			await vi.advanceTimersByTimeAsync(300);
+
+			expect(container.querySelector('.item--skeleton')).toBeNull();
+			expect(screen.getByText('item-0')).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('pages a client list with the standard footer', async () => {

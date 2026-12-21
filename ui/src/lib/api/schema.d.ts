@@ -26,6 +26,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/about": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Answers the About ResticHub screen with the version of this build. */
+        get: operations["about"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents": {
         parameters: {
             query?: never;
@@ -57,8 +74,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Renames an agent of the tenant. */
-        patch: operations["rename_agent"];
+        /** Changes the name or the labels of an agent of the tenant. */
+        patch: operations["edit_agent"];
         trace?: never;
     };
     "/api/v1/agents/{id}/parameters": {
@@ -115,9 +132,10 @@ export interface paths {
         /**
          * Replaces the old duplicate record of a host.
          * @description Both records must be active and must report the same machine identifier. This record must be
-         *     newer than the old one, and the old one must have been silent for the online window, otherwise
-         *     the answer is HTTP 404 or HTTP 409 `agent_recently_online`. The move and the revoke commit in
-         *     one transaction; the running jobs of the old record are cancelled as for a revoke.
+         *     newer than the old one, and the old one must have been silent since this record enrolled,
+         *     otherwise the answer is HTTP 404. A contact of the old one within the online window gives HTTP
+         *     409 `agent_recently_online`. The move and the revoke commit in one transaction; the running jobs
+         *     of the old record are cancelled as for a revoke.
          */
         post: operations["replace_agent"];
         delete?: never;
@@ -141,6 +159,22 @@ export interface paths {
          *     record commit in one transaction.
          */
         post: operations["revoke_agent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{id}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["update_agent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -436,6 +470,24 @@ export interface paths {
          */
         get: operations["events"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/host-installation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads the installation settings of the hosts. */
+        get: operations["get_host_installation"];
+        /** Changes the installation settings of the hosts. */
+        put: operations["put_host_installation"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1022,6 +1074,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/profiles/import/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Checks a YAML document for a new profile.
+         * @description Returns a draft without a database write or a job. Only an Admin can import scripts. The profile uses the fields of a new profile. It cannot contain template identifiers, secret references or hooks.
+         */
+        post: operations["validate_profile_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profiles/preview": {
         parameters: {
             query?: never;
@@ -1503,6 +1575,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/download/restic/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A file of the signed restic release. */
+        get: operations["download_restic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/download/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An agent package or an install script for a host. */
+        get: operations["download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -1561,6 +1667,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The version of the control plane and the compatibility facts of the installation. */
+        AboutResponse: {
+            agent_protocol: components["schemas"]["AgentProtocolView"];
+            environment: components["schemas"]["EnvironmentView"];
+            /** @description True when the version carries a pre-release part, for example `-rc.2`. */
+            prerelease: boolean;
+            protocol: components["schemas"]["ProtocolView"];
+            /** @description The commit of the build, or `dev` for a local build. */
+            revision: string;
+            /**
+             * Format: int64
+             * @description Absent for a role below the Platform Admin. Absent too while the database holds no migration
+             *     row, and while the control plane cannot query the database.
+             */
+            schema_level?: number | null;
+            /** @description The package version with the pre-release part, without the build revision. */
+            version: string;
+        };
         AddMembershipRequest: {
             role: components["schemas"]["Role"];
             tenant_id: string;
@@ -1593,6 +1717,25 @@ export interface components {
             total: number;
             /** @description More agents match than `total` counts. */
             total_capped: boolean;
+        };
+        /**
+         * @description The agent protocol versions that the control plane accepts.
+         *
+         *     The accepted range follows the N-1 rule: the same major version and the minor versions N-1 and N
+         *     work. A newer minor version works too, because the control plane ignores the fields that it does
+         *     not know.
+         */
+        AgentProtocolView: {
+            /**
+             * Format: int32
+             * @description The major version of an agent that the control plane accepts.
+             */
+            major: number;
+            /**
+             * Format: int32
+             * @description The oldest accepted agent minor version, N-1.
+             */
+            minimum_minor: number;
         };
         AgentStateCounts: {
             /** Format: int64 */
@@ -1670,6 +1813,8 @@ export interface components {
              *     mean a copy of the old key.
              */
             superseded_certificate_used_at?: string | null;
+            supports_update: boolean;
+            update_status?: components["schemas"]["UpdateStatus"] | null;
             version_status: components["schemas"]["AgentVersionStatus"];
         };
         AlertCounts: {
@@ -1844,6 +1989,7 @@ export interface components {
          * @example job_rejected
          * @example agent_message_refused
          * @example agent_parameters_update
+         * @example host_installation_update
          */
         AuditAction: string;
         AuditItem: {
@@ -2323,6 +2469,15 @@ export interface components {
             /** Format: date-time */
             last_seen_at?: string | null;
         };
+        EditAgentRequest: {
+            /** @description Unchanged when absent. */
+            hostname?: string | null;
+            /**
+             * @description Replaces the whole set; unchanged when absent. Each item holds 1 to 63 characters from
+             *     `a-z`, `0-9` and `-`. Duplicates are removed.
+             */
+            labels?: string[] | null;
+        };
         EnrollRequest: {
             agent_version: string;
             arch: string;
@@ -2402,6 +2557,30 @@ export interface components {
         };
         /** @enum {string} */
         EnvKind: "string" | "secret_ref" | "parameter";
+        /** @description The system of the server and the version of its PostgreSQL server. */
+        EnvironmentView: {
+            /** @description The architecture of the process, such as `x86_64`. */
+            arch: string;
+            /**
+             * @description True when the process runs in Docker, Podman or Kubernetes. Absent while the process cannot
+             *     tell a container from a host.
+             */
+            container?: boolean | null;
+            /**
+             * @description The server version of PostgreSQL, such as `16.4`, without the builder suffix. Absent while
+             *     the control plane cannot query the database.
+             */
+            database?: string | null;
+            /**
+             * @description The release string of the running Linux system, for example `6.8.0-45-generic`. Absent on
+             *     another system.
+             */
+            kernel?: string | null;
+            /** @description The operating system family, such as `linux` or `windows`. */
+            os: string;
+            /** @description The distribution on Linux, such as `Ubuntu 24.04.1 LTS`. Absent on another system. */
+            os_version?: string | null;
+        };
         /** @enum {string} */
         ErrorCode: "not_found" | "service_unavailable" | "internal_error" | "unauthenticated" | "invalid_credentials" | "forbidden" | "csrf_required" | "conflict" | "invalid_argument" | "payload_too_large" | "tenant_key_missing" | "ambiguous_credentials" | "method_not_allowed" | "rate_limited" | "busy" | "shared_account" | "username_taken" | "email_taken" | "agent_offline" | "already_queued" | "agent_capability_missing" | "restore_target_denied" | "token_used" | "token_already_revoked" | "token_expired" | "agent_recently_online" | "setup_already_done" | "invalid_setup_token" | "repository_host_locked" | "not_repository_host" | "repository_in_use" | "repository_has_active_job" | "profile_in_use" | "secret_in_use" | "last_admin" | "own_account_protected" | "platform_tenant_protected" | "repository_location_taken";
         /** @description One value of a filter with the number of rows that hold it. */
@@ -2436,6 +2615,9 @@ export interface components {
          * @enum {string}
          */
         HookPhase: "before" | "after" | "on_success" | "on_error" | "finally";
+        HostInstallation: {
+            restic_source: components["schemas"]["ResticSource"];
+        };
         /** @description One row of the parameter table of a host. */
         HostParameterView: {
             /**
@@ -3147,12 +3329,22 @@ export interface components {
             /** @description In snake_case. */
             code: components["schemas"]["ErrorCode"];
             /**
+             * Format: int64
+             * @description Starts at 1 in the YAML document.
+             */
+            column?: number | null;
+            /**
              * @description The name of the repository that holds the location; only `repository_location_taken` sets
              *     it.
              */
             existing_name?: string | null;
             /** @description Set by `invalid_argument`, `username_taken` and `email_taken`. */
             field?: string | null;
+            /**
+             * Format: int64
+             * @description Starts at 1 in the YAML document.
+             */
+            line?: number | null;
             /**
              * @description Only a validation refusal sets it: `parameter_missing`, `parameter_kind_mismatch`,
              *     `parameter_not_declared` and `parameter_needs_default`; the last two list one name.
@@ -3165,6 +3357,26 @@ export interface components {
             status: number;
             title: string;
             type: string;
+        };
+        ProfileImportDraft: {
+            check?: components["schemas"]["CheckOptions"] | null;
+            exclude_files: string[];
+            excludes: string[];
+            name: string;
+            options: components["schemas"]["BackupOptions"];
+            parameters: components["schemas"]["ParameterDefView"][];
+            paths: components["schemas"]["ProfilePaths"];
+            retention?: components["schemas"]["Retention"] | null;
+            scripts: components["schemas"]["ScriptDef"][];
+            tags: string[];
+        };
+        ProfileImportRequest: {
+            /** @description One UTF-8 document in the restichub/profile/v1 format. */
+            yaml: string;
+        };
+        ProfileImportResponse: {
+            profile: components["schemas"]["ProfileImportDraft"];
+            warnings: components["schemas"]["ProfileWarning"][];
         };
         ProfileListResponse: {
             items: components["schemas"]["ProfileView"][];
@@ -3250,15 +3462,19 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description The wire protocol version that the control plane speaks. */
+        ProtocolView: {
+            /** Format: int32 */
+            major: number;
+            /** Format: int32 */
+            minor: number;
+        };
         ReenrollAgentRequest: {
             /**
              * Format: int64
              * @description The time to live in seconds. Between 60 and 3600. The default is 3600.
              */
             ttl_seconds?: number | null;
-        };
-        RenameAgentRequest: {
-            hostname: string;
         };
         ReplaceAgentRequest: {
             /** @description The identifier of the old record. It must be the possible duplicate of this host. */
@@ -3318,6 +3534,11 @@ export interface components {
             /** @description At least 12 characters. */
             new_password: string;
         };
+        /**
+         * @description Where the install commands of the organization tell a host to get restic.
+         * @enum {string}
+         */
+        ResticSource: "github" | "control_plane";
         RestoreBody: {
             /**
              * @description The agent that writes the files. An absent value uses the maintenance agent. A repository
@@ -3800,6 +4021,9 @@ export interface components {
             /** @description True when the account holds the installation-wide right. */
             platform_admin?: boolean | null;
         };
+        UpdateAgentRequest: {
+            version: string;
+        };
         UpdateAlertRulesRequest: {
             /** @description The rules to change. A kind that is absent keeps its setting. */
             items: components["schemas"]["AlertRuleView"][];
@@ -3898,6 +4122,8 @@ export interface components {
             /** Format: int32 */
             timeout_seconds?: number | null;
         };
+        /** @enum {string} */
+        UpdateStatus: "pending" | "installed" | "rolled_back" | "failed" | "busy";
         /** @description Absent fields leave the value unchanged. */
         UpdateUserRequest: {
             disabled?: boolean | null;
@@ -3981,6 +4207,35 @@ export interface operations {
             };
             /** @description The rate limit is reached. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    about: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version, the protocol versions and the environment of the control plane. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutResponse"];
+                };
+            };
+            /** @description The request is not authenticated. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4110,7 +4365,7 @@ export interface operations {
             };
         };
     };
-    rename_agent: {
+    edit_agent: {
         parameters: {
             query?: never;
             header?: never;
@@ -4122,11 +4377,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RenameAgentRequest"];
+                "application/json": components["schemas"]["EditAgentRequest"];
             };
         };
         responses: {
-            /** @description The renamed agent. */
+            /** @description The changed agent. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4469,6 +4724,67 @@ export interface operations {
             };
             /** @description The agent is not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    update_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the agent. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAgentRequest"];
+            };
+        };
+        responses: {
+            /** @description The control plane sent the update request. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The role is not sufficient. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The agent is not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The agent cannot start this update. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5410,6 +5726,95 @@ export interface operations {
             };
             /** @description The session, the token, the address, the tenant or the server has too many open streams. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    get_host_installation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostInstallation"];
+                };
+            };
+            /** @description The request is not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The role is not sufficient. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    put_host_installation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostInstallation"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostInstallation"];
+                };
+            };
+            /** @description A field is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The request is not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The role is not sufficient. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7885,6 +8290,66 @@ export interface operations {
             };
         };
     };
+    validate_profile_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The draft and its warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileImportResponse"];
+                };
+            };
+            /** @description The document or a field is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The request is not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The role is not sufficient. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description The request exceeds 3 MiB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     preview_profile: {
         parameters: {
             query?: never;
@@ -10243,6 +10708,106 @@ export interface operations {
             };
         };
     };
+    download_restic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The name of the file. */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description No such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Too many downloads from this address. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Too many downloads. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The name of the file. */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description No such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Too many downloads from this address. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Too many downloads. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     healthz: {
         parameters: {
             query?: never;
@@ -10315,7 +10880,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The database is not ready, or a background task stopped and has not run for a stable period since its restart. */
+            /** @description The database is not ready, a background task has not recovered after a stop, or a periodic task is overdue. */
             503: {
                 headers: {
                     [name: string]: unknown;

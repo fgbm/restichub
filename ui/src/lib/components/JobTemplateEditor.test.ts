@@ -137,6 +137,14 @@ describe('Job template page', () => {
 		expect(mocks.goto).toHaveBeenCalledWith('/settings/scripts/jobs');
 	});
 
+	it('keeps the saved name in the header while the name changes', async () => {
+		const user = userEvent.setup();
+		render(JobTemplateEditor, { templateId: 'jt_1' });
+		await screen.findByRole('heading', { level: 1, name: 'Web application' });
+		await user.type(document.querySelector('#job-template-name') as HTMLElement, ' new');
+		expect(screen.getByRole('heading', { level: 1, name: 'Web application' })).toBeInTheDocument();
+	});
+
 	it('keeps the delete of an own template in the dangerous section only', async () => {
 		render(JobTemplateEditor, { templateId: 'jt_1' });
 		await screen.findByRole('heading', { level: 1, name: 'Web application' });

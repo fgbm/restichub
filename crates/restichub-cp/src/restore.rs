@@ -13,7 +13,7 @@
 //! and starts no job (AC-RS-02). A repository of another tenant gives HTTP 404 (AC-TN-01).
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use restichub_db::agents as agents_repo;
 use restichub_db::audit::{AuditAction, diff};
@@ -33,6 +33,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, ToSchema};
 
+use crate::api_path::ApiPath;
 use crate::browse::{
     BrowseState, NodeItem, SnapshotItem, StoredPage, StoredSnapshots, error_code_of, state_of,
 };
@@ -659,7 +660,7 @@ fn ls_view(
 pub async fn start_snapshots(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(body): ApiJson<SnapshotsQuery>,
 ) -> Result<(StatusCode, Json<SnapshotsView>), ApiError> {
     context.authorize(Operation::JobsWrite)?;
@@ -712,7 +713,7 @@ pub async fn start_snapshots(
 pub async fn get_snapshots(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(params): ApiQuery<SnapshotsParams>,
 ) -> Result<Json<SnapshotsView>, ApiError> {
     context.authorize(Operation::JobsRead)?;
@@ -729,6 +730,12 @@ pub async fn get_snapshots(
         .transpose()?;
     let job_id = params.job.as_deref().map(parse_job_id).transpose()?;
     let now = state.auth().clock.now();
+    let persisted = match job_id {
+        Some(job_id) => {
+            Some(crate::job_expiry::end_overdue(&state, context.tenant_id, job_id, now).await)
+        }
+        None => None,
+    };
     let view = context
         .tenant_tx(&state, async |tx| {
             if repo::get(tx, repository_id).await?.is_none() {
@@ -736,12 +743,14 @@ pub async fn get_snapshots(
             }
             let (job, listing) = match job_id {
                 Some(job_id) => {
-                    job_repo::mark_expired(tx, job_id, now).await?;
-                    let Some(job) = job_repo::get(tx, job_id).await? else {
+                    let Some(mut job) = job_repo::get(tx, job_id).await? else {
                         return Err(ApiError::not_found());
                     };
                     if job.repository_id != Some(repository_id) || job.kind != JobKind::Snapshots {
                         return Err(ApiError::not_found());
+                    }
+                    if persisted == Some(false) {
+                        job_repo::project_expiry(&mut job, now);
                     }
                     let listing = restore_repo::get_listing(tx, job_id).await?;
                     (Some(job), listing)
@@ -796,7 +805,7 @@ pub async fn get_snapshots(
 pub async fn start_ls(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(body): ApiJson<LsQueryRequest>,
 ) -> Result<(StatusCode, Json<LsView>), ApiError> {
     context.authorize(Operation::JobsWrite)?;
@@ -844,28 +853,33 @@ pub async fn start_ls(
 pub async fn get_ls(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(params): ApiQuery<LsParams>,
 ) -> Result<Json<LsView>, ApiError> {
     context.authorize(Operation::JobsWrite)?;
     let repository_id = parse_repository_id(&id)?;
     let now = state.auth().clock.now();
+    let job_id = params.job.as_deref().map(parse_job_id).transpose()?;
+    let persisted = match job_id {
+        Some(job_id) => {
+            Some(crate::job_expiry::end_overdue(&state, context.tenant_id, job_id, now).await)
+        }
+        None => None,
+    };
     let view = context
         .tenant_tx(&state, async |tx| {
             if repo::get(tx, repository_id).await?.is_none() {
                 return Err(ApiError::not_found());
             }
-            let job = params
-                .job
-                .as_deref()
-                .ok_or_else(|| ApiError::invalid_field("job", Reason::Empty))?;
-            let job_id = parse_job_id(job)?;
-            job_repo::mark_expired(tx, job_id, now).await?;
-            let Some(job) = job_repo::get(tx, job_id).await? else {
+            let job_id = job_id.ok_or_else(|| ApiError::invalid_field("job", Reason::Empty))?;
+            let Some(mut job) = job_repo::get(tx, job_id).await? else {
                 return Err(ApiError::not_found());
             };
             if job.repository_id != Some(repository_id) || job.kind != JobKind::Ls {
                 return Err(ApiError::not_found());
+            }
+            if persisted == Some(false) {
+                job_repo::project_expiry(&mut job, now);
             }
             let Some(JobRequest::Ls(request)) = restore_repo::get_request(tx, job_id).await? else {
                 return Err(ApiError::not_found());
@@ -898,7 +912,7 @@ pub async fn get_ls(
 pub async fn start_restore(
     State(state): State<AppState>,
     context: RequestContext,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(body): ApiJson<RestoreBody>,
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     context.authorize(Operation::JobsWrite)?;

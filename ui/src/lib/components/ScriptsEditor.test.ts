@@ -182,7 +182,9 @@ describe('ScriptsEditor', () => {
 			screen.getByText('These hosts did not turn on the trust mode: win-fs01.')
 		).toBeInTheDocument();
 		expect(
-			screen.getByDisplayValue('restichub-agent.exe trust-server-scripts --enable')
+			screen.getByDisplayValue(
+				'& "$env:ProgramFiles\\ResticHub\\Agent\\restichub-agent.exe" trust-server-scripts --enable'
+			)
 		).toBeInTheDocument();
 	});
 

@@ -10,7 +10,7 @@
 		NotificationChannel,
 		UpdateChannelRequest
 	} from '#lib/api/index.ts';
-	import { SettingsLayout } from '#lib/components/index.ts';
+	import { Page } from '#lib/components/layout/index.ts';
 	import {
 		Alert,
 		Button,
@@ -133,17 +133,13 @@
 					: (channel.recipients[0] ?? '')
 				: { text: channel.url_origin ?? '', mono: true };
 		return [
+			channel.last_delivery_at &&
+				channel.last_delivery_ok === false && {
+					text: t('channels.meta.deliveryFailed', { time: ago(channel.last_delivery_at) }),
+					time: channel.last_delivery_at
+				},
 			t(`channels.kind.${channel.kind}` as MessageKey),
 			target,
-			channel.last_delivery_at && {
-				text: t(
-					channel.last_delivery_ok ? 'channels.meta.delivered' : 'channels.meta.deliveryFailed',
-					{
-						time: ago(channel.last_delivery_at)
-					}
-				),
-				time: channel.last_delivery_at
-			},
 			{
 				text: t('list.changed', { time: changedAt(channel.updated_at) }),
 				time: channel.updated_at
@@ -346,7 +342,7 @@
 	}
 </script>
 
-<SettingsLayout
+<Page
 	title={t('channels.title')}
 	description={t('channels.description')}
 	count={loading ? undefined : channels.length}
@@ -414,7 +410,7 @@
 			{t('secrets.manage')}
 		</a>
 	{/if}
-</SettingsLayout>
+</Page>
 
 <Dialog
 	bind:open={formOpen}
@@ -525,6 +521,7 @@
 
 	.manage-secrets {
 		align-self: flex-start;
+		margin-top: var(--rh-space-4);
 		font-size: var(--rh-font-size-sm);
 	}
 </style>

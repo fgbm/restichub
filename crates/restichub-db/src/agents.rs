@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::DbError;
+use crate::agent_update::UpdateStatus;
 use crate::enums::{AgentStatus, ServerScriptsState};
 use crate::ids::{AgentId, UserId};
 use crate::tx::TenantTx;
@@ -20,7 +21,7 @@ pub const DEFAULT_PAGE_LIMIT: i64 = 50;
 macro_rules! agent_columns {
     () => {
         "a.id, a.hostname, a.os, a.arch, a.agent_version, a.restic_version, a.labels, \
-         a.capabilities, a.restore_roots, a.server_scripts, \
+         a.update_started_at, a.update_status, a.capabilities, a.restore_roots, a.server_scripts, \
          a.script_interpreters, a.certificate_serial, a.certificate_expires_at, \
          a.status, a.last_seen_at, a.first_connected_at, a.stream_id IS NOT NULL AS stream_open, \
          a.created_at, a.revoked_at, \
@@ -37,6 +38,9 @@ pub(crate) use agent_columns;
 
 /// Joins the oldest other active host of the tenant with the same machine hash. Both records of a
 /// pair get the join, so both show the warning (FR-ID-11).
+///
+/// A computer has one identity, so its older record is silent once the newer one enrolls. An older
+/// record that is alive, or that was alive after that, is another computer: a clone (ADR-0058).
 macro_rules! duplicate_join {
     () => {
         "LEFT JOIN LATERAL ( \
@@ -44,6 +48,11 @@ macro_rules! duplicate_join {
              WHERE a.machine_id_hash IS NOT NULL AND a.status = 'active' \
                AND o.tenant_id = a.tenant_id AND o.machine_id_hash = a.machine_id_hash \
                AND o.id <> a.id AND o.status = 'active' \
+               AND CASE WHEN o.created_at < a.created_at \
+                   THEN COALESCE(o.last_seen_at <= LEAST(a.created_at + interval '5 minutes', \
+                                                         now() - interval '5 minutes'), true) \
+                   ELSE COALESCE(a.last_seen_at <= LEAST(o.created_at + interval '5 minutes', \
+                                                         now() - interval '5 minutes'), true) END \
              ORDER BY o.created_at, o.id LIMIT 1) d ON true"
     };
 }
@@ -64,6 +73,8 @@ pub struct Agent {
     pub labels: Vec<String>,
     /// The capabilities that the agent announced in its last `AgentHello` (FR-PR-09).
     pub capabilities: Vec<String>,
+    pub update_status: Option<UpdateStatus>,
+    pub update_started_at: Option<OffsetDateTime>,
     /// The directories where the agent restores files, from its last `AgentHello` (FR-RS-03).
     pub restore_roots: Vec<String>,
     /// Whether the host trusts scripts from the control plane, from the last `AgentHello`
@@ -96,11 +107,11 @@ pub struct Agent {
     /// The protocol version of the last `AgentHello` (FR-PR-09).
     pub protocol_version_major: Option<u32>,
     pub protocol_version_minor: Option<u32>,
-    /// Another active host of the tenant that reported the same machine identifier.
+    /// Another active host of the tenant that can be a record of the same computer (ADR-0058).
     pub possible_duplicate_of: Option<DuplicateOf>,
 }
 
-/// Matched by the machine identifier hash within the tenant.
+/// Matched by the machine identifier hash and the last contact within the tenant.
 #[derive(Debug, Clone)]
 pub struct DuplicateOf {
     pub id: AgentId,
@@ -414,9 +425,10 @@ pub enum ReplaceOutcome {
 /// values of the old agent to the new one, then revokes the old agent (FR-ID-11, FR-PF-10).
 ///
 /// The caller runs it in one transaction. The pair qualifies when both rows are active, differ,
-/// carry the same machine hash, and the new row was created after the old row. The old row must have
-/// been silent for `online_window`. The checks live in the statement, so a request cannot move data
-/// between unrelated hosts or in the wrong direction.
+/// carry the same machine hash, and the new row was created after the old row. A contact of the old
+/// row after that proves two computers, so the pair does not qualify (ADR-0058). The old row must
+/// have been silent for `online_window`. The checks live in the statement, so a request cannot move
+/// data between unrelated hosts or in the wrong direction.
 pub async fn replace(
     tx: &mut TenantTx<'_>,
     new: AgentId,
@@ -441,6 +453,7 @@ pub async fn replace(
            AND n.status = 'active' AND o.status = 'active' \
            AND n.machine_id_hash IS NOT NULL AND n.machine_id_hash = o.machine_id_hash \
            AND n.created_at > o.created_at \
+           AND COALESCE(o.last_seen_at <= n.created_at + interval '5 minutes', true) \
          FOR UPDATE OF n, o",
     )
     .bind(new)
@@ -643,6 +656,23 @@ pub async fn rename(tx: &mut TenantTx<'_>, id: AgentId, hostname: &str) -> Resul
     Ok(result.rows_affected() == 1)
 }
 
+/// Replaces the labels of an agent of the tenant (FR-ID-12).
+///
+/// `true` when the row changed.
+pub async fn set_labels(
+    tx: &mut TenantTx<'_>,
+    id: AgentId,
+    labels: &[String],
+) -> Result<bool, DbError> {
+    let result = sqlx::query("UPDATE agents SET labels = $2 WHERE id = $1 AND labels <> $2")
+        .bind(id)
+        .bind(labels)
+        .execute(tx.as_conn())
+        .await
+        .map_err(DbError::Query)?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// Revokes an agent of the tenant (FR-ID-04).
 ///
 /// Sets the status to `revoked`, the time and the actor. `true` when the agent changed. A second
@@ -678,6 +708,8 @@ pub(crate) struct AgentRow {
     restic_version: String,
     labels: Vec<String>,
     capabilities: Vec<String>,
+    update_status: Option<UpdateStatus>,
+    update_started_at: Option<OffsetDateTime>,
     restore_roots: Vec<String>,
     server_scripts: String,
     script_interpreters: Vec<String>,
@@ -728,6 +760,8 @@ impl From<AgentRow> for Agent {
             restic_version: row.restic_version,
             labels: row.labels,
             capabilities: row.capabilities,
+            update_status: row.update_status,
+            update_started_at: row.update_started_at,
             restore_roots: row.restore_roots,
             server_scripts: ServerScriptsState::parse(&row.server_scripts)
                 .unwrap_or(ServerScriptsState::Unknown),

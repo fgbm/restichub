@@ -2,10 +2,11 @@
  * The repository page: the sections, the create-only password, the schedules with the compact
  * next runs and the unsaved-changes state (FR-RP-01, FR-RP-08, FR-SC-01).
  */
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RepositoryEditor from './RepositoryEditor.svelte';
+import { jobState } from '#lib/vocabulary.ts';
 
 const HOST = {
 	status: 'active',
@@ -159,6 +160,32 @@ describe('the repository page', () => {
 		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/(app)/repositories'));
 	});
 
+	it('fr_rp_08 names the saved repository when the control plane refuses the schedules', async () => {
+		const user = userEvent.setup();
+		const { ApiError } = await import('#lib/api/index.ts');
+		mocks.updateRepository.mockResolvedValue(repository({ name: 'repo-b' }));
+		mocks.updateMaintenance.mockRejectedValue(
+			new ApiError({
+				title: 'Bad Request',
+				status: 400,
+				code: 'invalid_argument',
+				field: 'retention.cron',
+				reason: 'invalid_format'
+			})
+		);
+		render(RepositoryEditor, { repositoryId: 'r_1' });
+		await screen.findByRole('heading', { level: 1, name: 'repo-a' });
+
+		const name = document.querySelector('#repo-name') as HTMLElement;
+		await user.clear(name);
+		await user.type(name, 'repo-b');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		await screen.findByRole('heading', { level: 1, name: 'repo-b' });
+		expect(screen.getByText('The format is not valid.')).toBeInTheDocument();
+		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
 	it('fr_rp_08 shows the warning when the maintenance host is cleared', async () => {
 		const user = userEvent.setup();
 		mocks.listRepositories.mockResolvedValue([
@@ -220,6 +247,30 @@ describe('the repository page', () => {
 		const item = run.find((node) => node.tagName === 'LI');
 		expect(item).toBeDefined();
 		expect(item?.getAttribute('title')).toContain('UTC');
+	});
+
+	it('fr_sc_01 keeps the check preview while retention changes and refreshes both for a new zone', async () => {
+		render(RepositoryEditor, { repositoryId: 'r_1' });
+		await waitFor(() => expect(document.querySelectorAll('.runs li')).toHaveLength(2));
+		mocks.previewSchedule.mockClear();
+		await fireEvent.input(document.querySelector('#maintenance-retention-cron')!, {
+			target: { value: '0 1 * * *' }
+		});
+		expect(document.querySelectorAll('.runs li')).toHaveLength(1);
+		expect(screen.getByText('Loading')).toBeInTheDocument();
+		await waitFor(() => expect(document.querySelectorAll('.runs li')).toHaveLength(2));
+		expect(mocks.previewSchedule).toHaveBeenCalledExactlyOnceWith({
+			cron: '0 1 * * *',
+			time_zone: 'UTC',
+			count: 3
+		});
+		mocks.previewSchedule.mockClear();
+		await fireEvent.input(document.querySelector('#maintenance-time-zone')!, {
+			target: { value: 'Europe/Berlin' }
+		});
+		expect(screen.getAllByText('Loading')).toHaveLength(2);
+		await waitFor(() => expect(document.querySelectorAll('.runs li')).toHaveLength(2));
+		expect(mocks.previewSchedule).toHaveBeenCalledTimes(2);
 	});
 
 	it('fr_rp_01 marks unsaved changes and sends a new repository', async () => {
@@ -298,7 +349,7 @@ describe('the repository page', () => {
 		await user.click(screen.getByRole('button', { name: 'Save' }));
 
 		expect(
-			await screen.findByText(/A plan of the repository runs on another host/)
+			await screen.findByText(/^A plan of the repository runs on another host/)
 		).toBeInTheDocument();
 	});
 
@@ -323,8 +374,26 @@ describe('the repository page', () => {
 		await user.click(screen.getByRole('button', { name: 'Save' }));
 
 		expect(
-			await screen.findByText(/The repository "repo-b" already uses this location/)
+			await screen.findByText(/^The repository "repo-b" already uses this location/)
 		).toBeInTheDocument();
+		// The field can be outside the window, so the banner names its section too.
+		expect(
+			screen.getByText(/^Location: The repository "repo-b" already uses this location/)
+		).toBeInTheDocument();
+	});
+
+	it('fr_rp_01 shows a refusal that names no field', async () => {
+		const user = userEvent.setup();
+		const { ApiError } = await import('#lib/api/index.ts');
+		mocks.updateRepository.mockRejectedValue(
+			new ApiError({ title: 'Conflict', status: 409, code: 'conflict' })
+		);
+		render(RepositoryEditor, { repositoryId: 'r_1' });
+		await screen.findByRole('heading', { level: 1, name: 'repo-a' });
+		await user.type(document.querySelector('#repo-name') as HTMLElement, '-2');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(await screen.findByText(/^The record already exists/)).toBeInTheDocument();
 	});
 
 	it('fr_rp_11 warns about a repository that shares its location', async () => {
@@ -350,6 +419,25 @@ describe('the repository page', () => {
 		expect(prefix).not.toHaveAttribute('placeholder');
 		expect(prefix).toHaveAccessibleDescription('Not set');
 		expect(screen.getByLabelText(/Bucket/)).toHaveValue('backups');
+	});
+
+	it('the_last_run_pill_shows_the_label_of_job_state', async () => {
+		mocks.getMaintenance.mockResolvedValue({
+			...maintenance(),
+			last_check: {
+				id: 'j_1',
+				kind: 'check',
+				status: 'dead_letter',
+				result_code: null,
+				created_at: '2026-10-20T04:00:00Z',
+				finished_at: null
+			}
+		});
+		render(RepositoryEditor, { repositoryId: 'r_1' });
+
+		const state = jobState({ status: 'dead_letter' });
+		const pill = await screen.findByText(state.label, { selector: '.status' });
+		expect(pill).toHaveClass('status--failed');
 	});
 
 	it('fr_rp_01 reports a repository that does not exist', async () => {

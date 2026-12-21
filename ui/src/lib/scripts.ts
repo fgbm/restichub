@@ -2,6 +2,7 @@
  * Pure helpers of the script editor: the form draft of a script, the conversion to the API shape
  * and the rules that the form can check before it sends (FR-HK-09, FR-HK-12, ADR-0037).
  */
+import { hostOs } from '#lib/install-command.ts';
 import { getLocale, tOr } from '#lib/i18n/index.ts';
 import type {
 	Agent,
@@ -192,9 +193,9 @@ export function interpretersFor(os: string): ScriptInterpreter[] {
  * Administrator (ADR-0037).
  */
 export function enableCommand(os: string): string {
-	return os.toLowerCase() === 'windows'
-		? 'restichub-agent.exe trust-server-scripts --enable'
-		: 'sudo restichub-agent trust-server-scripts --enable';
+	return hostOs(os) === 'windows'
+		? '& "$env:ProgramFiles\\ResticHub\\Agent\\restichub-agent.exe" trust-server-scripts --enable'
+		: 'sudo /opt/restichub-agent/bin/restichub-agent trust-server-scripts --enable';
 }
 
 /**

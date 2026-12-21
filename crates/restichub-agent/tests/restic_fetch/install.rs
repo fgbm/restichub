@@ -7,7 +7,9 @@ use restichub_agent::commands::{PreparedDirectories, provision_and_register};
 use restichub_agent::http_get::HttpsClient;
 use restichub_agent::openpgp::PublicKey;
 use restichub_agent::restic_install::Installer;
-use restichub_agent::restic_release::{Platform, Source, Supply, VerifiedRelease, hex};
+use restichub_agent::restic_release::{
+    Platform, ResticSource, Source, Supply, VerifiedRelease, hex,
+};
 use restichub_agent::restic_store::Layout;
 use sha2::{Digest as _, Sha256};
 
@@ -41,6 +43,7 @@ fn installer(base: &Path) -> Installer<'static> {
         platform: Platform::new("linux", "amd64"),
         key: test_key(),
         probe: &|_| Ok("0.19.1".to_owned()),
+        source: ResticSource::GitHub,
     }
 }
 
@@ -203,7 +206,7 @@ async fn nfr_cmp_03_a_downgrade_needs_the_explicit_flag() {
     };
     installer
         .layout
-        .install(&newer, &|_| Ok("0.20.0".to_owned()))
+        .install(&newer, &|_| Ok("0.20.0".to_owned()), ResticSource::GitHub)
         .expect("installed");
     let error = installer
         .update(&supply(&server))

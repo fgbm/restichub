@@ -107,6 +107,20 @@ pub async fn metrics(
     // other tenants.
     if state.tenancy().mode.is_single() {
         render_listener(&mut body, context.tenant_id, state.listener_stats());
+        family(
+            &mut body,
+            "restichub_background_pass_age_seconds",
+            "gauge",
+            "Seconds since the last completed pass or the start of the task.",
+        );
+        let tenant = context.tenant_id;
+        for (task, age) in state.supervisor().pass_ages() {
+            let _ = writeln!(
+                body,
+                "restichub_background_pass_age_seconds{{tenant=\"{tenant}\",task=\"{task}\"}} {}",
+                age.as_secs_f64()
+            );
+        }
     }
     let mut response = body.into_response();
     response

@@ -44,6 +44,9 @@ pub const MAX_PARAMETER_VALUE: usize = 4096;
 pub const MAX_PARAMETER_DESCRIPTION: usize = 200;
 /// The longest parameter name, without the leading letter.
 const MAX_PARAMETER_NAME_SUFFIX: usize = 63;
+/// A text value that fills any template of a check compile. It is absolute, because a path can
+/// take its root from a parameter (FR-PF-10).
+pub const TEXT_FILLER: &str = "/value";
 
 /// The scope of the advisory lock that serializes the writes which change what the plans of a
 /// tenant need: the declarations of a profile, the values of a host, the profile and the host of a
@@ -704,14 +707,10 @@ pub fn check_templates<'a>(
 ///
 /// The error is `parameter_not_allowed` on that field.
 pub fn check_maintenance(value: &str, field: &str) -> Result<(), ApiError> {
-    match restichub_compiler::parameter_names(value).first() {
-        Some(name) => Err(ApiError::invalid_field_cause(
-            field,
-            Reason::ParameterNotAllowed,
-            format!("the parameter {name} cannot expand in this field"),
-        )),
-        None => Ok(()),
+    if !restichub_compiler::parameter_names(value).is_empty() {
+        return Err(ApiError::invalid_field(field, Reason::ParameterNotAllowed));
     }
+    Ok(())
 }
 
 /// Checks that each parameter variable of a script names a declared parameter (FR-PF-05).

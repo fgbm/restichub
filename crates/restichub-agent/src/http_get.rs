@@ -1,8 +1,8 @@
 //! A bounded HTTPS client for the restic download (ADR-0038).
 //!
-//! It speaks HTTPS only and always verifies the server certificate. It follows a limited number of
-//! redirects, and it honours `HTTPS_PROXY` through a `CONNECT` tunnel. Every read has a size bound
-//! and every step has a time bound.
+//! It speaks HTTPS only and always verifies the server certificate. For the download from GitHub it
+//! follows a limited number of redirects and honours `HTTPS_PROXY` through a `CONNECT` tunnel.
+//! Every read has a size bound and every step has a time bound.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -213,6 +213,7 @@ pub struct Response {
 pub struct HttpsClient {
     tls: Arc<ClientConfig>,
     proxy: Option<Proxy>,
+    max_redirects: usize,
 }
 
 impl HttpsClient {
@@ -236,10 +237,21 @@ impl HttpsClient {
         Self {
             tls: Arc::new(tls),
             proxy,
+            max_redirects: MAX_REDIRECTS,
         }
     }
 
-    /// Fetches a URL and follows up to five redirects. A body above `max_bytes` is an error.
+    /// Builds a client that talks to one server only: without a proxy and without redirects.
+    #[must_use]
+    pub fn direct(tls: ClientConfig) -> Self {
+        Self {
+            tls: Arc::new(tls),
+            proxy: None,
+            max_redirects: 0,
+        }
+    }
+
+    /// Fetches a URL and follows the redirects. A body above `max_bytes` is an error.
     ///
     /// The result is the last response, whatever its status.
     ///
@@ -249,7 +261,7 @@ impl HttpsClient {
     /// not `https://`, or a body that is too large.
     pub async fn get(&self, url: &str, accept: &str, max_bytes: usize) -> Result<Response> {
         let mut current = Url::parse(url)?;
-        for _ in 0..=MAX_REDIRECTS {
+        for _ in 0..=self.max_redirects {
             let response =
                 tokio::time::timeout(REQUEST_TIMEOUT, self.get_once(&current, accept, max_bytes))
                     .await

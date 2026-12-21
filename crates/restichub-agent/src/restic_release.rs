@@ -7,11 +7,12 @@ use std::io::Read as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::http_get::{HttpsClient, Response};
 use crate::openpgp::{self, PublicKey};
+use crate::restic_control_plane::ControlPlane;
 
 /// The oldest restic that ResticHub supports (NFR-CMP-03).
 const MIN_VERSION: [u64; 3] = [0, 18, 1];
@@ -19,9 +20,9 @@ const MIN_VERSION: [u64; 3] = [0, 18, 1];
 const TESTED_MAJOR: u64 = 0;
 
 const MAX_API_BYTES: usize = 1024 * 1024;
-const MAX_SUMS_BYTES: usize = 1024 * 1024;
-const MAX_SIGNATURE_BYTES: usize = 64 * 1024;
-const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_SUMS_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_SIGNATURE_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BINARY_BYTES: u64 = 256 * 1024 * 1024;
 
 /// How many of the newest supported releases the fallback tries.
@@ -81,7 +82,7 @@ pub fn is_older(candidate: &str, installed: &str) -> Result<bool> {
     Ok(parse_version(candidate)? < parse_version(installed)?)
 }
 
-fn pinned_version() -> &'static str {
+pub(crate) fn pinned_version() -> &'static str {
     PINNED_ENV
         .lines()
         .find_map(|line| line.strip_prefix("RESTIC_VERSION="))
@@ -164,6 +165,44 @@ impl Platform {
             })?;
         parse_version(version)?;
         Ok(version.to_owned())
+    }
+
+    /// The name and the version of the one archive for this platform in a `SHA256SUMS` list.
+    pub(crate) fn archive_in(self, sums: &str) -> Result<(String, String)> {
+        let mut found = None;
+        for name in sums.lines().filter_map(listed_file) {
+            if let Ok(version) = self.version_of_archive(name)
+                && found.replace((name.to_owned(), version)).is_some()
+            {
+                bail!("SHA256SUMS lists more than one restic for this host");
+            }
+        }
+        found.with_context(|| format!("SHA256SUMS lists no restic for {} {}", self.os, self.arch))
+    }
+}
+
+/// Where a host downloads restic from (ADR-0057).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ResticSource {
+    #[default]
+    #[serde(rename = "github")]
+    GitHub,
+    ControlPlane,
+}
+
+impl ResticSource {
+    /// Reads the value of `--restic-source`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on any other text than `github` and `control-plane`.
+    pub fn parse(value: &str) -> Result<Self> {
+        match value {
+            "github" => Ok(Self::GitHub),
+            "control-plane" => Ok(Self::ControlPlane),
+            other => bail!("`{other}` is not a restic source; use github or control-plane"),
+        }
     }
 }
 
@@ -307,6 +346,8 @@ pub enum Supply {
         source: Source,
         client: HttpsClient,
     },
+    /// The release that the control plane offers (ADR-0057).
+    ControlPlane(ControlPlane),
     /// Files that the operator copied to an offline host.
     Files {
         archive: PathBuf,
@@ -316,17 +357,18 @@ pub enum Supply {
 }
 
 impl Supply {
-    /// Reads or downloads the release files for `platform`.
+    /// Reads or downloads the release files for `platform`. Only the control plane needs `key` here.
     ///
     /// # Errors
     ///
     /// Returns an error when a file cannot be read or downloaded.
-    pub async fn fetch(&self, platform: Platform) -> Result<ReleaseFiles> {
+    pub async fn fetch(&self, platform: Platform, key: &PublicKey) -> Result<ReleaseFiles> {
         match self {
             Self::Download { .. } => {
                 let version = self.latest_version().await?;
                 self.fetch_version(platform, &version).await
             }
+            Self::ControlPlane(control_plane) => control_plane.fetch(platform, key).await,
             Self::Files {
                 archive,
                 sums,
@@ -356,11 +398,13 @@ impl Supply {
     ///
     /// # Errors
     ///
-    /// Returns an error for offline files, or when the query fails.
+    /// Returns an error for a supply of one release, or when the query fails.
     pub async fn latest_version(&self) -> Result<String> {
         match self {
             Self::Download { source, client } => source.latest_version(client).await,
-            Self::Files { .. } => bail!("offline files name no latest release"),
+            Self::ControlPlane(_) | Self::Files { .. } => {
+                bail!("the supply holds one release only")
+            }
         }
     }
 
@@ -368,11 +412,13 @@ impl Supply {
     ///
     /// # Errors
     ///
-    /// Returns an error for offline files, or when the query fails.
+    /// Returns an error for a supply of one release, or when the query fails.
     pub async fn recent_versions(&self) -> Result<Vec<String>> {
         match self {
             Self::Download { source, client } => source.recent_versions(client).await,
-            Self::Files { .. } => bail!("offline files name no releases"),
+            Self::ControlPlane(_) | Self::Files { .. } => {
+                bail!("the supply holds one release only")
+            }
         }
     }
 
@@ -384,7 +430,7 @@ impl Supply {
                 source: Source::GitHub { pinned, .. },
                 ..
             } => Some(pinned.as_str()),
-            Self::Files { .. } => None,
+            Self::ControlPlane(_) | Self::Files { .. } => None,
         }
     }
 
@@ -393,10 +439,11 @@ impl Supply {
     ///
     /// # Errors
     ///
-    /// Returns an error for offline files, for an unsupported version, or when a download fails.
+    /// Returns an error for a supply of one release, for an unsupported version, or when a download
+    /// fails.
     pub async fn fetch_version(&self, platform: Platform, version: &str) -> Result<ReleaseFiles> {
         let Self::Download { source, client } = self else {
-            bail!("offline files hold one release only");
+            bail!("the supply holds one release only");
         };
         check_supported(version)?;
         let archive_name = platform.archive_name(version);
@@ -499,10 +546,10 @@ pub fn verify_release(
 fn sum_of(sums: &str, name: &str) -> Result<String> {
     let mut found = None;
     for line in sums.lines() {
-        let Some((hash, file)) = line.split_once(char::is_whitespace) else {
+        let Some((hash, _)) = line.split_once(char::is_whitespace) else {
             continue;
         };
-        if file.trim_start().trim_start_matches('*') == name {
+        if listed_file(line) == Some(name) {
             let hash = hash.to_ascii_lowercase();
             if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 bail!("SHA256SUMS holds a bad hash for {name}");
@@ -513,6 +560,11 @@ fn sum_of(sums: &str, name: &str) -> Result<String> {
         }
     }
     found.with_context(|| format!("the signed SHA256SUMS does not list {name}"))
+}
+
+fn listed_file(line: &str) -> Option<&str> {
+    let (_, file) = line.split_once(char::is_whitespace)?;
+    Some(file.trim_start().trim_start_matches('*'))
 }
 
 fn unpack(archive_name: &str, archive: &[u8]) -> Result<Vec<u8>> {

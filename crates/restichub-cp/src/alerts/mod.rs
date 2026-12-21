@@ -211,7 +211,7 @@ pub fn spawn(
     view: Arc<AgentView>,
     interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    supervisor.spawn_loop("alerts", move |start| {
+    supervisor.spawn_periodic("alerts", interval, move |start, progress| {
         let (db, sender) = (db.clone(), sender.clone());
         let (provider, clock, view) = (provider.clone(), clock.clone(), view.clone());
         async move {
@@ -236,6 +236,8 @@ pub fn spawn(
                 .await
                 {
                     tracing::warn!(%error, "the alert pass failed");
+                } else {
+                    progress.completed();
                 }
                 pass = pass.wrapping_add(1);
             }

@@ -159,6 +159,7 @@ pub fn install(restic: &Path) -> Result<()> {
     let path = unit_path();
     std::fs::write(&path, unit_contents(&exe, &config, &writable))
         .with_context(|| format!("cannot write {}", path.display()))?;
+    crate::update::install()?;
     systemctl(&["daemon-reload"])?;
     systemctl(&["enable", SERVICE_NAME])?;
     // A restart also starts a stopped unit, and it makes a running unit use the new unit file.
@@ -324,6 +325,7 @@ pub fn uninstall() -> Result<()> {
         return Ok(());
     }
     // A unit that is not running or not enabled still needs its file removed.
+    crate::update::uninstall()?;
     let _ = systemctl(&["disable", "--now", SERVICE_NAME]);
     std::fs::remove_file(&path).with_context(|| format!("cannot remove {}", path.display()))?;
     systemctl(&["daemon-reload"])?;

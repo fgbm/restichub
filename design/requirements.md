@@ -83,7 +83,7 @@ A user can be a member of more than one tenant. In the MVP a role applies to the
 | FR-AG-10 | The agent cancels a step in two stages. First it sends SIGINT on Unix or Ctrl+Break on Windows. After a grace period it kills the process tree. After a hard kill it reports "possible stale lock". | M |
 | FR-AG-11 | The agent downloads restic itself and does not ship it in the agent package (ADR-0038). It checks the signed `SHA256SUMS` of the restic release and the archive hash before it unpacks, and it installs only a supported version. It records the SHA-256 of the installed binary in a protected file. At start the agent checks the hash and refuses a different binary. The control plane cannot set the restic path. The agent reports the agent, restic and operating system versions. ResticHub supports restic 0.18.1 and later. | M |
 | FR-AG-12 | If the agent receives a `job_id` that it completed before, it does not execute the job again. It returns the stored result. | M |
-| FR-AG-13 | Self-update accepts only a binary signed with the project release key, not with a CP key. After the update the agent does a health check. If it cannot connect in N minutes, it goes back to the previous binary. | 1.0 |
+| FR-AG-13 | Self-update accepts only a binary signed with the project release key, not with a CP key. After the update the agent does a health check. If it cannot connect in five minutes, it goes back to the previous binary. An Admin starts the update on the host page (ADR-0059). | 1.0 |
 | FR-AG-14 | Resource limits: idle agent 30 MB RAM or less and 1 % CPU or less. During a job 100 MB RAM or less, without restic. | 1.0 |
 | FR-AG-15 | The agent can limit restic bandwidth (`--limit-upload`, `--limit-download`) and set the process and I/O priority. | M |
 
@@ -101,7 +101,8 @@ A user can be a member of more than one tenant. In the MVP a role applies to the
 | FR-ID-08 | The agent reconnects with exponential backoff and jitter. After a CP restart, the CP waits for a grace period before it marks agents offline. | M |
 | FR-ID-09 | Fallback transport for networks with restrictive proxies. | L |
 | FR-ID-10 | An Admin can issue an enrollment token for an existing host. The enrollment with that token keeps the agent ID, the plans, the maintenance references and the labels, and replaces the certificate. The old certificate stops working at once. Such a token lives one hour at most, and a successful use revokes the other unused tokens of the host. | M |
-| FR-ID-11 | The CP warns when two active hosts of a tenant report the same machine identifier. An Admin can replace the old record with the new one. The plans, the maintenance references, the labels and the host parameter values move. The old record is revoked as by FR-ID-04, and it must have been silent for the online window. The CP never decides on identity from the machine identifier alone. | S |
+| FR-ID-11 | The CP warns when two active hosts of a tenant report the same machine identifier. The warning does not apply when the older record was alive after the newer one enrolled (ADR-0058). An Admin can replace the old record with the new one. The plans, the maintenance references, the labels and the host parameter values move. The old record is revoked as by FR-ID-04, and it must have been silent for the online window. The CP never decides on identity from the machine identifier alone. | S |
+| FR-ID-12 | An Admin can change the name and the labels of a host. The next job uses the new values. The audit records the old and the new values. | M |
 
 ### 3.3. Protocol and job model
 
@@ -158,12 +159,14 @@ A user can be a member of more than one tenant. In the MVP a role applies to the
 | FR-PF-04 | The compiler converts a profile to a sequence of steps. The UI shows a preview: the steps and the equivalent restic command line with masked secrets. One route, `POST /api/v1/profiles/preview`, previews a draft for a person with the profile write right and a stored profile for a person without that right (ADR-0047). | M |
 | FR-PF-05 | Validation before save: references, scripts on the target agents (trust mode), cron expressions, options against the operating system and the restic version. | M |
 | FR-PF-06 | Profile revisions with diff and rollback. Each job refers to the revision that the compiler used. | 1.0 |
-| FR-PF-07 | Import and export of profiles in YAML. Import of a subset of resticprofile configuration for migration. | 1.0 (YAML), L (resticprofile) |
+| FR-PF-07 | An Operator or an Admin can import one YAML document as a new profile. The CP checks the format `restichub/profile/v1` and returns a draft with warnings. Only an Admin can import scripts (FR-HK-12). The import does not write data or run a job. A separate save creates the profile. Export of profiles in YAML. Import of a subset of resticprofile configuration for migration. | M (import), 1.0 (export), L (resticprofile) |
 | FR-PF-08 | Profile groups with sequential or parallel run. | 1.0 |
 | FR-PF-09 | A profile declares parameters. A parameter has a name, a kind, a required flag, a default value and a description. The name matches `^[a-z][a-z0-9_]{0,63}$` and is unique in the profile. The kind is `text` or `secret`. Only a `text` parameter has a default value (ADR-0047). | M |
 | FR-PF-10 | A host holds parameter values by name, and every profile of the host reads them. A plan can override a value. The CP resolves a value in the order plan, host, default. A `text` value expands as `{{param.<name>}}` in paths, excludes, exclude files and tags, and not in retention and check fields. A `secret` value is a reference to a secret of the purpose `hook_secret`. A script variable of the kind "profile parameter" names a parameter. | M |
 | FR-PF-11 | Each saved plan has a value for each required parameter. The CP refuses a plan save with a missing value (`parameter_missing`). It refuses a profile save or a host value change that leaves a plan without a required value (`parameter_missing_in_plans`). A value of the wrong kind gives `parameter_kind_mismatch`. The job builder checks the values again. | M |
 | FR-PF-12 | A Viewer does not see `text` parameter values on hosts and plans (FR-HK-12). The CP sends a parameter value in a script variable as a masked value. An older agent, which does not know the masked kind, receives it as a secret value. The agent masks it in the logs. The preview of a profile, the job detail and the audit diff mask the values. The audit keeps the names and the identifiers of the secrets only. A value in a path, an exclude or a tag is part of the restic command and of the snapshot. Each role that sees jobs and snapshots sees it. A `secret` parameter never goes into a template field (FR-AG-06). | M |
+| FR-PF-13 | The UI can copy a prompt for an AI assistant. The prompt contains the available fields, examples and the task that the person entered. It contains no role name or installation data. The UI can copy an error report without values or source text. ResticHub sends nothing to the assistant. | M |
+| FR-PF-14 | The systems of a profile are the operating systems that have paths in it. A path in `all` applies on each system. A path of one system applies on that system only. The save checks the profile only for its systems (FR-PF-05). The profile editor shows one list of paths for a profile of one system. It shows VSS only for a Windows profile. The plan editor and the restic commands panel let a person select only a host of these systems. | M |
 
 ### 3.7. Scheduler and queue
 
@@ -239,6 +242,10 @@ A user can be a member of more than one tenant. In the MVP a role applies to the
 | FR-IN-06 | Agent removal: stop the service, remove the files, revoke the certificate. | 1.0 |
 | FR-IN-07 | The agent registers by hand. A person on the host unpacks the agent package and runs `restichub-agent register --url <control-plane-url> --token <token>`. The `--token` flag is the documented default. The options `--token-file <path>` and the standard input are optional, for a script. The token is single use with a short TTL and an Admin can revoke it. The agent generates its key pair, enrolls and stores its identity in the protected configuration directory. | M |
 | FR-IN-08 | The agent installs itself as an operating system service. A person on the host runs `restichub-agent install-service`. The command writes and enables a Windows service or a systemd unit (launchd on macOS in 1.0). | M (Windows, Linux), 1.0 (macOS) |
+| FR-IN-09 | The CP image holds the agent packages of its release and one signed restic release. The CP serves them to the hosts with no sign-in (ADR-0057). | 1.0 |
+| FR-IN-10 | One command installs and registers a host, on Linux and on Windows. The same script upgrades the agent of a registered host. The host needs access to the CP and to no other server (ADR-0057). | 1.0 |
+| FR-IN-11 | An Admin selects the source of restic for the organization: GitHub or the CP. The default is GitHub. The install commands of the Web UI use the selected source (ADR-0057). | 1.0 |
+| FR-IN-12 | A flood of downloads of the host files does not stop or delay the jobs, the agent streams, the API or the Web UI (ADR-0057). | 1.0 |
 
 FR-IN-03, FR-IN-04 and FR-IN-05 are out of the MVP. The MVP installs an agent by hand (ADR-0032).
 
@@ -292,7 +299,7 @@ FR-IN-03, FR-IN-04 and FR-IN-05 are out of the MVP. The MVP installs an agent by
 | NFR-PERF-01 | One CP instance (2 vCPU, 4 GB RAM) serves 500 connected agents. Target for 1.0: 2000. |
 | NFR-PERF-02 | From "Run" in the UI to the restic start on an online agent: 3 s or less. |
 | NFR-PERF-03 | Progress shows in the UI 2 s or less after the agent sends it. |
-| NFR-PERF-04 | A load test with emulated agents runs before each release. The release procedure in [CONTRIBUTING.md](../CONTRIBUTING.md) runs bench S2 on the release candidate and attaches the report to the draft release. |
+| NFR-PERF-04 | Maintainers can run [bench S2](../bench/s2/README.md) on request in a lab. The test uses emulated agents and gives a report for AC-NFR-01. |
 
 ### 4.4. Compatibility
 

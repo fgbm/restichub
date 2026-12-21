@@ -7,7 +7,7 @@ import Ui from '../../../components/Ui.astro';
 
 The control plane reads a configuration file (TOML) and the environment variables that start with `RESTICHUB_`. An environment variable overrides the same value in the file. The agent reads one `RESTICHUB_` variable. A value in seconds is a whole number of seconds.
 
-Set the variables in the environment of the control plane process. For the Docker Compose stack, add them to the `environment` section of the service `cp`, or pass them through the file `.env` (see [Install the control plane](/restichub/getting-started/install-control-plane/)).
+Set the variables in the environment of the control plane process. For the Docker Compose stack, add them to the `environment` section of the service `cp`, or pass them through the file `/etc/restichub/.env` (see [Install the control plane](/restichub/getting-started/install-control-plane/)).
 
 ## Control plane: base
 
@@ -18,6 +18,7 @@ Set the variables in the environment of the control plane process. For the Docke
 | `RESTICHUB_LOG_FORMAT` | `text` | The format of the log: `text` or `json`. |
 | `RESTICHUB_LOG_LEVEL` | `info` | The log level, for example `info` or `debug`. |
 | `RESTICHUB_TRUSTED_PROXIES` | none | The networks of the reverse proxies, in CIDR form, separated with commas. The control plane trusts the header `X-Forwarded-For` from these networks only. See [Agent enrollment rate limit](/restichub/operations/enrollment-rate-limit/). |
+| `RESTICHUB_DOWNLOAD_DIR` | none | The directory of the files that a host downloads (see [The files on the control plane](/restichub/reference/agent-packages/#the-files-on-the-control-plane)). The control plane image sets it. Without it the control plane serves no files. |
 | `RESTICHUB_TENANCY_MODE` | `single` | `single` or `multi`. |
 | `RESTICHUB_TENANCY_DEFAULT_TENANT` | `default` | The name of the organization that the single mode uses. |
 | `RESTICHUB_LOG_RETENTION_DAYS` | `30` | The number of days that the control plane keeps the text of job logs. The smallest value is 1. The largest value is 36500. See [Jobs](/restichub/concepts/job-lifecycle/#log-retention). |
@@ -109,7 +110,7 @@ See [Alerts and notification channels](/restichub/guides/alerts/#installation-se
 
 ## Docker Compose stack
 
-The file `.env` of the stack holds more values. The script `init-env.sh` writes most of them. See [Install the control plane](/restichub/getting-started/install-control-plane/#the-environment-file).
+The environment file `/etc/restichub/.env` of the stack holds more values. The script `install.sh` writes most of them. See [Install the control plane](/restichub/getting-started/install-control-plane/#the-environment-file).
 
 | Variable | Meaning |
 |---|---|

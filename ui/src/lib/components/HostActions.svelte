@@ -1,11 +1,13 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { ApiError, fieldError, service } from '#lib/api/index.ts';
 	import type { Agent, ApiProblem, EnrollmentTokenCreated } from '#lib/api/index.ts';
-	import { Alert, Button, ConfirmDialog, CopyField, Dialog, TextField } from './ui/index.ts';
+	import InstallCommand from './InstallCommand.svelte';
+	import { Alert, Button, ConfirmDialog, Dialog, TagInput, TextField } from './ui/index.ts';
 	import { t, tErrorCode } from '#lib/i18n/index.ts';
 	import { focusFirstInvalid } from '#lib/form.ts';
 	import { relativeTime } from '#lib/format.ts';
+	import { MAX_LABEL, labelProblem } from '#lib/host-labels.ts';
+	import { hostOs } from '#lib/install-command.ts';
 	import { pushToast } from '#lib/stores/toasts.svelte.ts';
 
 	// The host name the control plane accepts (validate_display_name).
@@ -13,13 +15,14 @@
 
 	let { onchanged }: { onchanged: () => void | Promise<void> } = $props();
 
-	let renameTarget = $state<Agent | null>(null);
-	let renameOpen = $state(false);
-	let renaming = $state(false);
-	let renameSubmitted = $state(false);
-	let renameName = $state('');
-	let renameError = $state<string | null>(null);
-	let renameProblem = $state<ApiProblem | null>(null);
+	let editTarget = $state<Agent | null>(null);
+	let editOpen = $state(false);
+	let saving = $state(false);
+	let editSubmitted = $state(false);
+	let editName = $state('');
+	let editLabels = $state<string[]>([]);
+	let editError = $state<string | null>(null);
+	let editProblem = $state<ApiProblem | null>(null);
 
 	let revokeTarget = $state<Agent | null>(null);
 	let revokeOpen = $state(false);
@@ -35,23 +38,14 @@
 	let replaceOpen = $state(false);
 	let replacing = $state(false);
 
-	// The registration command carries this installation URL (ADR-0032).
-	let origin = $state('');
-	onMount(() => {
-		origin = window.location.origin;
-	});
-	const reregisterCommand = $derived(
-		t('hosts.reregisterCommand', { url: origin, token: reregisterToken?.token ?? '<token>' })
-	);
-
-	const renameLength = $derived(Array.from(renameName.trim()).length);
-	const renameValid = $derived(renameLength >= 1 && renameLength <= HOSTNAME_MAX_LENGTH);
-	const renameFieldError = $derived(
-		renameLength > HOSTNAME_MAX_LENGTH
-			? t('hosts.renameTooLong')
-			: renameSubmitted && renameLength === 0
+	const nameLength = $derived(Array.from(editName.trim()).length);
+	const nameValid = $derived(nameLength >= 1 && nameLength <= HOSTNAME_MAX_LENGTH);
+	const nameFieldError = $derived(
+		nameLength > HOSTNAME_MAX_LENGTH
+			? t('hosts.hostnameTooLong')
+			: editSubmitted && nameLength === 0
 				? t('reason.empty')
-				: fieldError(renameProblem, 'hostname')
+				: fieldError(editProblem, 'hostname')
 	);
 
 	function messageOf(problem: unknown): string {
@@ -59,13 +53,14 @@
 		return t('table.error');
 	}
 
-	export function openRename(agent: Agent): void {
-		renameTarget = agent;
-		renameName = agent.hostname;
-		renameError = null;
-		renameProblem = null;
-		renameSubmitted = false;
-		renameOpen = true;
+	export function openEdit(agent: Agent): void {
+		editTarget = agent;
+		editName = agent.hostname;
+		editLabels = [...agent.labels];
+		editError = null;
+		editProblem = null;
+		editSubmitted = false;
+		editOpen = true;
 	}
 
 	export function openReregister(agent: Agent): void {
@@ -83,26 +78,28 @@
 		revokeOpen = true;
 	}
 
-	async function renameHost(): Promise<void> {
-		if (!renameTarget) return;
-		renameSubmitted = true;
-		if (focusFirstInvalid([['host-rename', !renameValid]])) return;
-		renaming = true;
-		renameError = null;
-		renameProblem = null;
+	async function saveHost(): Promise<void> {
+		if (!editTarget) return;
+		editSubmitted = true;
+		if (focusFirstInvalid([['host-name', !nameValid]])) return;
+		saving = true;
+		editError = null;
+		editProblem = null;
 		try {
-			await service.renameAgent(renameTarget.id, renameName.trim());
-			pushToast('success', t('hosts.renamed'));
-			renameOpen = false;
+			await service.editAgent(editTarget.id, { hostname: editName.trim(), labels: editLabels });
+			pushToast('success', t('hosts.saved'));
+			editOpen = false;
 			await onchanged();
 		} catch (problem) {
-			renameProblem = problem instanceof ApiError ? problem.problem : null;
-			renameError =
-				renameLength > HOSTNAME_MAX_LENGTH || fieldError(renameProblem, 'hostname')
+			editProblem = problem instanceof ApiError ? problem.problem : null;
+			editError =
+				nameLength > HOSTNAME_MAX_LENGTH ||
+				fieldError(editProblem, 'hostname') ||
+				fieldError(editProblem, 'labels')
 					? null
 					: messageOf(problem);
 		} finally {
-			renaming = false;
+			saving = false;
 		}
 	}
 
@@ -172,11 +169,10 @@
 
 <Dialog bind:open={reregisterTokenOpen} size="lg" title={t('hosts.reregisterTokenTitle')}>
 	{#if reregisterToken}
-		<Alert tone="attention" icon="key" title={t('tokens.valueOnceBody')}>
+		<Alert tone="attention" icon="key" title={t('hosts.commandOnce')}>
 			{t('hosts.reregisterNote', { name: reregisterTarget?.hostname ?? '' })}
 		</Alert>
-		<CopyField value={reregisterToken.token} label={t('hosts.tokenValue')} secret />
-		<CopyField value={reregisterCommand} label={t('hosts.installCommand')} />
+		<InstallCommand token={reregisterToken.token} force os={hostOs(reregisterTarget?.os ?? '')} />
 	{/if}
 	{#snippet footer()}
 		<Button variant="primary" onclick={() => (reregisterTokenOpen = false)}>
@@ -204,23 +200,33 @@
 	onConfirm={confirmReplace}
 />
 
-<Dialog bind:open={renameOpen} size="sm" title={t('hosts.renameTitle')} onsubmit={renameHost}>
-	{#if renameError}
-		<Alert tone="danger" title={renameError} />
+<Dialog bind:open={editOpen} size="sm" title={t('hosts.editTitle')} onsubmit={saveHost}>
+	{#if editError}
+		<Alert tone="danger" title={editError} />
 	{/if}
 	<TextField
-		id="host-rename"
+		id="host-name"
 		label={t('hosts.hostname')}
-		help={t('hosts.renameHint')}
-		error={renameFieldError}
-		bind:value={renameName}
+		help={t('hosts.hostnameHint')}
+		error={nameFieldError}
+		bind:value={editName}
 		maxlength={HOSTNAME_MAX_LENGTH}
 		required
 	/>
+	<TagInput
+		id="host-edit-labels"
+		label={t('hosts.labels')}
+		error={fieldError(editProblem, 'labels')}
+		bind:value={editLabels}
+		placeholder={t('hosts.labelsPlaceholder')}
+		mono
+		maxLength={MAX_LABEL}
+		check={labelProblem}
+	/>
 	{#snippet footer()}
-		<Button onclick={() => (renameOpen = false)}>{t('common.cancel')}</Button>
-		<Button type="submit" variant="primary" loading={renaming}>
-			{t('hosts.rename')}
+		<Button onclick={() => (editOpen = false)}>{t('common.cancel')}</Button>
+		<Button type="submit" variant="primary" loading={saving}>
+			{t('common.save')}
 		</Button>
 	{/snippet}
 </Dialog>

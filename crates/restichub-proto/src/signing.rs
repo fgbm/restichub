@@ -19,6 +19,8 @@ use crate::agent::v1::{Job, JobResult, KeyUpdate, RejectReason, SignedJob, Signi
 /// (ADR-0020).
 pub const JOB_SIGNING_CONTEXT: &[u8] = b"restichub-job-v1\0";
 
+pub const AGENT_UPDATE_CONTEXT: &[u8] = b"restichub-agent-update-v1\0";
+
 /// Context prefix of the bytes that the control plane signs for a key update
 /// (FR-PR-11).
 pub const KEY_UPDATE_SIGNING_CONTEXT: &[u8] = b"restichub-key-update-v1\0";

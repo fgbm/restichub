@@ -110,6 +110,14 @@ describe('Script templates screen', () => {
 		expect(screen.getByText('built-in')).toBeInTheDocument();
 	});
 
+	it('leaves the parameters out of line 2 when a template has none', async () => {
+		render(Templates);
+		const own = await rowOf('Remove old dumps');
+		expect(own).not.toHaveTextContent(/parameter/);
+		const builtin = await rowOf('Free disk space check (Linux)', true);
+		expect(builtin).toHaveTextContent('1 parameter');
+	});
+
 	it('offers no delete action for a built-in template', async () => {
 		render(Templates);
 		const row = await rowOf('Free disk space check (Linux)', true);

@@ -37,6 +37,7 @@ test('the profiles screen creates, previews, edits and deletes a profile', async
 	await expect(breadcrumb(page)).toContainText('Profiles');
 	await expect(breadcrumb(page)).toContainText('New profile');
 	await page.locator('#profile-name').fill('web-daily');
+	await page.locator('#profile-system').selectOption('several');
 	await page.locator('#profile-paths-all').fill('/srv');
 	await page.locator('#profile-paths-linux').fill('/etc');
 	await page.getByRole('switch', { name: 'Turn on the section "Tags"' }).click();
@@ -87,7 +88,7 @@ test('the profiles screen creates, previews, edits and deletes a profile', async
 	await expect(page.getByText('No profiles yet')).toBeVisible();
 });
 
-test('the profile name is the only link of the item and a copy opens a new profile', async ({
+test('the profile name is the only link, the item opens the profile and a copy opens a new profile', async ({
 	page
 }) => {
 	await page.addInitScript(() => localStorage.setItem('restichub.mock.profiles', 'sample'));
@@ -95,10 +96,12 @@ test('the profile name is the only link of the item and a copy opens a new profi
 	await openProfiles(page);
 	await expect(page.getByRole('link', { name: 'web-daily' })).toBeVisible();
 
-	// The remaining part of the item is plain text (UI principles 2.3).
+	// A click on the remaining part of the item opens the record, as the name does (UI principles 2.3).
 	const item = page.getByRole('list', { name: 'Profiles' }).locator('li.item').first();
 	await expect(item.getByRole('link')).toHaveCount(1);
 	await item.locator('.item__meta').click();
+	await expect(page).toHaveURL(/\/profiles\/p_1$/);
+	await page.goBack();
 	await expect(page).toHaveURL(/\/profiles$/);
 
 	await item.getByRole('button', { name: 'Make a copy' }).click();
@@ -109,6 +112,64 @@ test('the profile name is the only link of the item and a copy opens a new profi
 	await page.getByRole('link', { name: 'web-daily' }).click();
 	await expect(page).toHaveURL(/\/profiles\/p_1$/);
 	await expect(page.locator('#profile-name')).toHaveValue('web-daily');
+});
+
+test('fr_pf_05_a_new_profile_with_warnings_opens_under_its_name', async ({ page }) => {
+	await signIn(page);
+	await openProfiles(page);
+	await page.getByRole('button', { name: 'Add profile' }).click();
+	await page.locator('#profile-name').fill('vss-demo');
+	await page.locator('#profile-system').selectOption('windows');
+	await page.locator('#profile-paths-windows').fill('C:\\Data');
+	await page.getByRole('switch', { name: 'Turn on the section "Backup options"' }).click();
+	await page.getByLabel('Use a file system snapshot (VSS)').check();
+	// VSS stays visible in a profile of several systems, and Linux paths give a warning (AC-PF-15).
+	await page.locator('#profile-system').selectOption('several');
+	await page.locator('#profile-paths-linux').fill('/srv');
+	await page.getByRole('button', { name: 'Save' }).click();
+
+	await expect(page.getByRole('heading', { level: 1, name: 'vss-demo' })).toBeVisible();
+	await expect(page).toHaveURL(/\/profiles\/(?!new)[^/]+$/);
+	await expect(page).toHaveTitle('vss-demo · ResticHub');
+	await expect(breadcrumb(page)).toContainText('vss-demo');
+	await expect(page.getByText('The profile is saved with warnings.')).toBeInViewport();
+	await expect(page.getByText(/VSS is not available on Linux/)).toBeVisible();
+
+	// The form of the new profile is gone from the history.
+	await page.goBack();
+	await expect(page.getByRole('heading', { level: 1, name: 'Profiles' })).toBeVisible();
+	await page.goForward();
+	await expect(page.getByRole('heading', { level: 1, name: 'vss-demo' })).toBeVisible();
+	await expect(page.getByText('The profile is saved with warnings.')).toBeHidden();
+});
+
+test('the notice of a save at the end of a long page scrolls into the window', async ({ page }) => {
+	await page.addInitScript(() => localStorage.setItem('restichub.mock.profiles', 'sample'));
+	await signIn(page);
+	await openProfiles(page);
+	await page.getByRole('link', { name: 'web-daily' }).click();
+	await page.getByRole('button', { name: 'Expand all' }).click();
+	// VSS with Linux paths gives a warning: turn it on in a Windows profile, then add Linux paths.
+	await page.locator('#profile-paths-linux').fill('');
+	await page.locator('#profile-system').selectOption('windows');
+	const options = page.getByRole('switch', { name: 'Turn on the section "Backup options"' });
+	if (!(await options.isChecked())) await options.click();
+	await page.getByLabel('Use a file system snapshot (VSS)').check();
+	await page.locator('#profile-system').selectOption('several');
+	await page.locator('#profile-paths-linux').fill('/etc');
+	await page.mouse.move(400, 400);
+	await page.mouse.wheel(0, 20_000);
+	const heading = page.getByRole('heading', { level: 1, name: 'web-daily' });
+	await expect(heading).not.toBeInViewport();
+
+	await page.getByRole('button', { name: 'Save' }).click();
+
+	const notice = page.getByText('The profile is saved with warnings.');
+	await expect(notice).toBeInViewport();
+	// The top bar does not cover the notice.
+	const box = await notice.boundingBox();
+	const bar = await page.locator('header.topbar').boundingBox();
+	expect(box!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height);
 });
 
 test('editing a profile keeps the retention fields', async ({ page }) => {
@@ -141,7 +202,8 @@ test('the limits section creates and edits a profile with the job limits', async
 	await page.getByRole('button', { name: 'Add profile' }).click();
 
 	await page.locator('#profile-name').fill('limits-demo');
-	await page.locator('#profile-paths-all').fill('/srv');
+	await page.locator('#profile-system').selectOption('linux');
+	await page.locator('#profile-paths-linux').fill('/srv');
 	await page.getByRole('button', { name: /^Run limits/ }).click();
 	// The fields start with the defaults of the server.
 	await expect(page.locator('#profile-stall-timeout')).toHaveValue('60');

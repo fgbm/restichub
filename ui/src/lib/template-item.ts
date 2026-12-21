@@ -48,7 +48,7 @@ export function scriptTemplateMeta(template: ScriptTemplate): ListMeta[] {
 	return [
 		interpreterLabel(template.interpreter),
 		t(`templates.phase.${template.phase}`),
-		parameters.length > 0 ? parameters.join(', ') : t('templates.meta.noParameters'),
+		parameters.join(', '),
 		t(
 			template.failure_policy === 'abort_backup'
 				? 'templates.meta.abort'
