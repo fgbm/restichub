@@ -43,9 +43,9 @@ pub use settings::{
     RepositoryListResponse, RepositoryView, UpdateRepositoryRequest,
 };
 use settings::{
-    bind_new_credentials, created_diff, current_diff, ensure_agent, ensure_path_fits_host,
-    replace_credentials, repository_location, updated_diff, validate_backend, validate_credentials,
-    validate_secret_value, validated_from_row,
+    Credentials, bind_new_credentials, created_diff, current_diff, ensure_agent,
+    ensure_path_fits_host, replace_credentials, repository_location, updated_diff,
+    validate_backend, validate_credentials, validate_secret_value, validated_from_row,
 };
 
 pub(crate) use settings::stored_location;
@@ -391,9 +391,11 @@ pub async fn update_repository(
         &owner,
         &backend.kind,
         &mut secrets,
-        s3_access_key,
-        s3_secret_key,
-        rest_password,
+        Credentials {
+            s3_access_key,
+            s3_secret_key,
+            rest_password,
+        },
         actor_user(&context.actor),
     )
     .await?;

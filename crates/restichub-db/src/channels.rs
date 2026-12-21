@@ -5,33 +5,21 @@
 //! `secrets` that the channel names through `url_secret_id` and `secret_id`; this module never
 //! holds their values.
 
-use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use utoipa::ToSchema;
 
 use crate::DbError;
+use crate::enums::closed_set;
 use crate::ids::{ChannelId, SecretId, UserId};
 use crate::tx::TenantTx;
 
 /// Per-tenant cap that keeps the settings page and the fan-out small.
 pub const MAX_CHANNELS: i64 = 50;
 
-/// Tells how a notification reaches a person.
-// The string value of each variant is stored: do not change a string.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum ChannelKind {
-    Email,
-    Webhook,
-}
-
-impl ChannelKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Email => "email",
-            Self::Webhook => "webhook",
-        }
+closed_set! {
+    /// Tells how a notification reaches a person.
+    pub enum ChannelKind {
+        Email = "email",
+        Webhook = "webhook",
     }
 }
 

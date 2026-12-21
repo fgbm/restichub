@@ -3,9 +3,10 @@
 //! A field error names the request field and a stable reason code. A value that a caller stores is
 //! the value that these functions return.
 
+use restichub_proto::validate::split_drive;
+
 use crate::error::ApiError;
-use crate::parameters::{self, ParameterDef, ParameterDefRequest};
-use crate::scripts::ScriptDef;
+use crate::parameters::{self, ParameterDef};
 use crate::validation::{self, Reason};
 
 use super::{
@@ -45,38 +46,19 @@ fn validate_limits(options: &BackupOptions) -> Result<(), ApiError> {
 /// Validates a create request and returns the normalized settings (FR-PF-05).
 pub fn validate_create(body: CreateProfileRequest) -> Result<ValidatedProfile, ApiError> {
     reject_hooks(body.hooks.as_deref())?;
-    validate_profile(
-        Some(body.name),
-        body.paths,
-        body.excludes,
-        body.exclude_files,
-        body.tags,
-        body.options,
-        body.scripts,
-        body.retention,
-        body.check,
-        body.parameters,
-    )
+    let name = validation::validate_record_name("name", &body.name)?;
+    validate_settings(name, body)
 }
 
 /// Validates a preview draft and returns the normalized settings (FR-PF-04).
 ///
 /// A new profile has no name until the first save, so an empty name is not a draft error.
 pub fn validate_draft(body: CreateProfileRequest) -> Result<ValidatedProfile, ApiError> {
+    if !body.name.trim().is_empty() {
+        return validate_create(body);
+    }
     reject_hooks(body.hooks.as_deref())?;
-    let name = (!body.name.trim().is_empty()).then_some(body.name);
-    validate_profile(
-        name,
-        body.paths,
-        body.excludes,
-        body.exclude_files,
-        body.tags,
-        body.options,
-        body.scripts,
-        body.retention,
-        body.check,
-        body.parameters,
-    )
+    validate_settings(String::new(), body)
 }
 
 /// Validates an update request. `current_name` is used when the body holds no name.
@@ -84,20 +66,19 @@ pub fn validate_update(
     body: UpdateProfileRequest,
     current_name: &str,
 ) -> Result<ValidatedProfile, ApiError> {
-    reject_hooks(body.hooks.as_deref())?;
-    let name = body.name.unwrap_or_else(|| current_name.to_owned());
-    validate_profile(
-        Some(name),
-        body.paths,
-        body.excludes,
-        body.exclude_files,
-        body.tags,
-        body.options,
-        body.scripts,
-        body.retention,
-        body.check,
-        body.parameters,
-    )
+    validate_create(CreateProfileRequest {
+        name: body.name.unwrap_or_else(|| current_name.to_owned()),
+        paths: body.paths,
+        excludes: body.excludes,
+        exclude_files: body.exclude_files,
+        tags: body.tags,
+        options: body.options,
+        scripts: body.scripts,
+        retention: body.retention,
+        check: body.check,
+        parameters: body.parameters,
+        hooks: body.hooks,
+    })
 }
 
 fn reject_hooks(hooks: Option<&[serde_json::Value]>) -> Result<(), ApiError> {
@@ -107,43 +88,23 @@ fn reject_hooks(hooks: Option<&[serde_json::Value]>) -> Result<(), ApiError> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn validate_profile(
-    // `None` skips the name check: a preview of a new profile has no name yet (FR-PF-04).
-    name: Option<String>,
-    paths: ProfilePaths,
-    excludes: Vec<String>,
-    exclude_files: Vec<String>,
-    tags: Vec<String>,
-    options: BackupOptions,
-    scripts: Vec<ScriptDef>,
-    retention: Option<Retention>,
-    check: Option<CheckOptions>,
-    parameters: Vec<ParameterDefRequest>,
+fn validate_settings(
+    name: String,
+    body: CreateProfileRequest,
 ) -> Result<ValidatedProfile, ApiError> {
-    let name = match name {
-        Some(name) => crate::validation::validate_record_name("name", &name)?,
-        None => String::new(),
-    };
-    let paths = validate_paths(paths)?;
-    let excludes = validate_patterns("excludes", excludes)?;
+    let paths = validate_paths(body.paths)?;
+    let excludes = validate_patterns("excludes", body.excludes)?;
     ensure_count("excludes", excludes.len(), MAX_EXCLUDES)?;
-    let exclude_files = validate_patterns("exclude_files", exclude_files)?;
+    let exclude_files = validate_patterns("exclude_files", body.exclude_files)?;
     ensure_count("exclude_files", exclude_files.len(), MAX_EXCLUDE_FILES)?;
-    let tags = validate_tags("tags", tags)?;
+    let tags = validate_tags("tags", body.tags)?;
     ensure_count("tags", tags.len(), MAX_TAGS)?;
-    validate_limits(&options)?;
-    let parameters = crate::parameters::validate_definitions("parameters", parameters)?;
-    let scripts = crate::scripts::validate_scripts(scripts, "scripts")?;
+    validate_limits(&body.options)?;
+    let parameters = crate::parameters::validate_definitions("parameters", body.parameters)?;
+    let scripts = crate::scripts::validate_scripts(body.scripts, "scripts")?;
     crate::parameters::check_script_parameters(&parameters, &scripts)?;
-    let retention = match retention {
-        Some(retention) => Some(validate_retention(retention)?),
-        None => None,
-    };
-    let check = match check {
-        Some(check) => Some(validate_check(check)?),
-        None => None,
-    };
+    let retention = body.retention.map(validate_retention).transpose()?;
+    let check = body.check.map(validate_check).transpose()?;
     check_templates(&parameters, &paths, &excludes, &exclude_files, &tags)?;
     Ok(ValidatedProfile {
         name,
@@ -151,7 +112,7 @@ fn validate_profile(
         excludes,
         exclude_files,
         tags,
-        options,
+        options: body.options,
         scripts,
         retention,
         check,
@@ -228,13 +189,8 @@ fn validate_path_entry(field: &'static str, value: &str) -> Result<String, ApiEr
     if value == "/" {
         return Ok("/".to_owned());
     }
-    let bytes = value.as_bytes();
-    if bytes.len() == 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && matches!(bytes[2], b'\\' | b'/')
-    {
-        return Ok(format!("{}:\\", char::from(bytes[0])));
+    if let Some((letter, "")) = split_drive(value) {
+        return Ok(format!("{letter}:\\"));
     }
     let trimmed = value
         .strip_suffix('/')
