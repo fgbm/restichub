@@ -202,66 +202,47 @@ pub struct LatestJob {
     pub finished_at: OffsetDateTime,
 }
 
+pub(crate) const LATEST_JOBS_SQL: &str = "SELECT latest.*, \
+            a.hostname AS agent_hostname, r.name AS repository_name FROM ( \
+         SELECT 'plan:' || p.id::text AS subject, p.name AS plan_name, j.* \
+         FROM plans p \
+         CROSS JOIN LATERAL ( \
+             SELECT j.tenant_id, j.id, j.kind, j.status, j.result_code, j.result_message, \
+                    j.agent_id, j.plan_id, j.repository_id, j.finished_at \
+             FROM jobs j \
+             WHERE j.tenant_id = p.tenant_id AND j.plan_id = p.id \
+               AND j.status IN ('succeeded', 'failed', 'dead_letter') \
+               AND j.result_code IS DISTINCT FROM 'cancelled' AND j.finished_at > $1 \
+             ORDER BY j.finished_at DESC, j.id DESC LIMIT 1) j \
+         UNION ALL \
+         (SELECT DISTINCT ON (subject) \
+                 COALESCE('repo:' || j.repository_id::text, 'agent:' || j.agent_id::text) \
+                     || ':' || j.kind AS subject, \
+                 NULL, j.tenant_id, j.id, j.kind, j.status, j.result_code, j.result_message, \
+                 j.agent_id, j.plan_id, j.repository_id, j.finished_at \
+          FROM jobs j \
+          WHERE j.plan_id IS NULL AND j.status IN ('succeeded', 'failed', 'dead_letter') \
+            AND j.result_code IS DISTINCT FROM 'cancelled' AND j.finished_at > $1 \
+          ORDER BY subject, j.finished_at DESC, j.id DESC)) latest \
+     JOIN agents a ON a.tenant_id = latest.tenant_id AND a.id = latest.agent_id \
+     LEFT JOIN repositories r \
+         ON r.tenant_id = latest.tenant_id AND r.id = latest.repository_id \
+     ORDER BY subject";
+
 /// Finds what each plan, repository or agent did last. A cancelled and an expired job do not count.
-/// Only the jobs that finished after `since` count, so the query stays bounded.
+/// Only the jobs that finished after `since` count.
+///
+/// A plan has one index descent, so its cost does not follow its history. The other subjects are
+/// the maintenance and the one-time jobs: they are few, so the query reads all of the window.
 pub async fn latest_jobs(
     tx: &mut TenantTx<'_>,
     since: OffsetDateTime,
 ) -> Result<Vec<LatestJob>, DbError> {
-    let mut all = Vec::new();
-    loop {
-        let after = all.last().map(|job: &LatestJob| job.subject.clone());
-        let page = latest_jobs_page(tx, since, after).await?;
-        let full = page.len() as i64 == PAGE;
-        all.extend(page);
-        if !full {
-            return Ok(all);
-        }
-    }
-}
-
-macro_rules! subject_expr {
-    () => {
-        "COALESCE('plan:' || j.plan_id::text, \
-                                    'repo:' || j.repository_id::text || ':' || j.kind, \
-                                    'agent:' || j.agent_id::text || ':' || j.kind)"
-    };
-}
-
-async fn latest_jobs_page(
-    tx: &mut TenantTx<'_>,
-    since: OffsetDateTime,
-    after: Option<String>,
-) -> Result<Vec<LatestJob>, DbError> {
-    sqlx::query_as::<_, LatestJob>(concat!(
-        "SELECT * FROM ( \
-             SELECT DISTINCT ON (subject) \
-                    ",
-        subject_expr!(),
-        " AS subject, \
-                    j.id, j.kind, j.status, j.result_code, j.result_message, j.agent_id, \
-                    a.hostname AS agent_hostname, j.plan_id, p.name AS plan_name, \
-                    j.repository_id, r.name AS repository_name, \
-                    COALESCE(j.finished_at, j.updated_at) AS finished_at \
-             FROM jobs j \
-             JOIN agents a ON a.tenant_id = j.tenant_id AND a.id = j.agent_id \
-             LEFT JOIN plans p ON p.tenant_id = j.tenant_id AND p.id = j.plan_id \
-             LEFT JOIN repositories r ON r.tenant_id = j.tenant_id AND r.id = j.repository_id \
-             WHERE j.status IN ('succeeded', 'failed', 'dead_letter') \
-               AND j.result_code IS DISTINCT FROM 'cancelled' \
-               AND COALESCE(j.finished_at, j.updated_at) > $1 \
-               AND ($2::text IS NULL OR ",
-        subject_expr!(),
-        " > $2) \
-             ORDER BY subject, COALESCE(j.finished_at, j.updated_at) DESC, j.id DESC) latest \
-         ORDER BY subject LIMIT $3"
-    ))
-    .bind(since)
-    .bind(after)
-    .bind(PAGE)
-    .fetch_all(tx.as_conn())
-    .await
-    .map_err(DbError::Query)
+    sqlx::query_as::<_, LatestJob>(LATEST_JOBS_SQL)
+        .bind(since)
+        .fetch_all(tx.as_conn())
+        .await
+        .map_err(DbError::Query)
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -276,28 +257,28 @@ pub struct FailedJob {
     pub finished_at: OffsetDateTime,
 }
 
+pub(crate) const RECENT_FAILED_SQL: &str = "SELECT j.id, j.kind, j.status, j.result_code, \
+            a.hostname AS agent_hostname, p.name AS plan_name, r.name AS repository_name, \
+            j.finished_at \
+     FROM jobs j \
+     JOIN agents a ON a.tenant_id = j.tenant_id AND a.id = j.agent_id \
+     LEFT JOIN plans p ON p.tenant_id = j.tenant_id AND p.id = j.plan_id \
+     LEFT JOIN repositories r ON r.tenant_id = j.tenant_id AND r.id = j.repository_id \
+     WHERE j.status IN ('failed', 'dead_letter') \
+       AND j.result_code IS DISTINCT FROM 'cancelled' \
+       AND j.finished_at > $1 \
+     ORDER BY j.finished_at DESC, j.id DESC LIMIT $2";
+
 /// Lists the failed and dead letter jobs that finished after `since`, newest first.
 pub async fn recent_failed_jobs(
     tx: &mut TenantTx<'_>,
     since: OffsetDateTime,
     limit: i64,
 ) -> Result<Vec<FailedJob>, DbError> {
-    sqlx::query_as::<_, FailedJob>(
-        "SELECT j.id, j.kind, j.status, j.result_code, a.hostname AS agent_hostname, \
-                p.name AS plan_name, r.name AS repository_name, \
-                COALESCE(j.finished_at, j.updated_at) AS finished_at \
-         FROM jobs j \
-         JOIN agents a ON a.tenant_id = j.tenant_id AND a.id = j.agent_id \
-         LEFT JOIN plans p ON p.tenant_id = j.tenant_id AND p.id = j.plan_id \
-         LEFT JOIN repositories r ON r.tenant_id = j.tenant_id AND r.id = j.repository_id \
-         WHERE j.status IN ('failed', 'dead_letter') \
-           AND j.result_code IS DISTINCT FROM 'cancelled' \
-           AND COALESCE(j.finished_at, j.updated_at) > $1 \
-         ORDER BY COALESCE(j.finished_at, j.updated_at) DESC, j.id DESC LIMIT $2",
-    )
-    .bind(since)
-    .bind(limit)
-    .fetch_all(tx.as_conn())
-    .await
-    .map_err(DbError::Query)
+    sqlx::query_as::<_, FailedJob>(RECENT_FAILED_SQL)
+        .bind(since)
+        .bind(limit)
+        .fetch_all(tx.as_conn())
+        .await
+        .map_err(DbError::Query)
 }

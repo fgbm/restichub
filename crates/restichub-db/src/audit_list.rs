@@ -26,40 +26,40 @@ pub const MAX_PAGE_LIMIT: i64 = 200;
 
 // Each member function returns rows in one scope only: the tenant members in a tenant transaction,
 // the installation accounts in a platform transaction. `MATERIALIZED` calls each one once for the
-// page, not once for each row.
-macro_rules! names_cte {
+// statement, not once for each row.
+macro_rules! people_cte {
     () => {
         "WITH people AS MATERIALIZED ( \
              SELECT user_id AS id, COALESCE(NULLIF(display_name, ''), username) AS name \
              FROM auth_tenant_members() \
              UNION ALL \
              SELECT user_id, COALESCE(NULLIF(display_name, ''), username) \
-             FROM auth_platform_accounts()), \
-         named_plans AS MATERIALIZED ( \
-             SELECT id FROM plans WHERE $9::text IS NOT NULL AND name ILIKE $9), \
-         named AS MATERIALIZED ( \
-             SELECT id FROM people WHERE $9::text IS NOT NULL AND name ILIKE $9 \
-             UNION ALL SELECT id FROM agents WHERE $9::text IS NOT NULL AND hostname ILIKE $9 \
-             UNION ALL SELECT id FROM api_tokens WHERE $9::text IS NOT NULL AND name ILIKE $9 \
-             UNION ALL SELECT id FROM notification_channels \
-                       WHERE $9::text IS NOT NULL AND name ILIKE $9 \
-             UNION ALL SELECT id FROM job_templates WHERE $9::text IS NOT NULL AND name ILIKE $9 \
-             UNION ALL SELECT id FROM script_templates WHERE $9::text IS NOT NULL AND name ILIKE $9 \
-             UNION ALL SELECT id FROM named_plans \
-             UNION ALL SELECT id FROM profiles WHERE $9::text IS NOT NULL AND name ILIKE $9 \
-             UNION ALL SELECT id FROM repositories WHERE $9::text IS NOT NULL AND name ILIKE $9 \
-             UNION ALL SELECT id FROM secrets WHERE $9::text IS NOT NULL AND name ILIKE $9 \
-             UNION ALL SELECT id FROM tenants WHERE $9::text IS NOT NULL AND name ILIKE $9) "
+             FROM auth_platform_accounts()) "
     };
 }
 
+const NAMED_SQL: &str = concat!(
+    people_cte!(),
+    "SELECT ARRAY(SELECT id FROM plans WHERE name ILIKE $1) AS plans, \
+            ARRAY(SELECT id FROM people WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM agents WHERE hostname ILIKE $1 \
+                  UNION ALL SELECT id FROM api_tokens WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM notification_channels WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM job_templates WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM script_templates WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM plans WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM profiles WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM repositories WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM secrets WHERE name ILIKE $1 \
+                  UNION ALL SELECT id FROM tenants WHERE name ILIKE $1) AS objects"
+);
+
 /// `$tenant` is the condition on `$8`: a plain `tenant_id = $8` keeps the
-/// `(tenant_id, occurred_at)` index usable in a generic plan of the prepared statement, and the
-/// time bounds without `IS NULL` give that plan an index range for the period. The search
-/// matches the action code or a name; an identifier is unique across the tables, so the object
-/// type needs no check. A job is named after its plan: a long history holds many jobs of a plan, so
-/// the search looks up the plan of each job record and does not collect the jobs of the plans. The
-/// uncorrelated `EXISTS` runs once and skips the lookups when no plan name matches.
+/// `(tenant_id, occurred_at)` index usable, and the time bounds without `IS NULL` give an index
+/// range for the period. The search binds the matching action codes `$9`, objects `$10` and plans
+/// `$11`: a pattern match on each record costs more than all other conditions together. An
+/// identifier is unique across the tables, so the object type needs no check. A job is named after
+/// its plan, so a job record matches with the plan of the job.
 macro_rules! filter_sql {
     ($tenant:literal) => {
         concat!(
@@ -70,12 +70,12 @@ macro_rules! filter_sql {
                AND ($5::uuid IS NULL OR a.actor_id = $5) \
                AND ($6::text IS NULL OR a.object_type = $6) \
                AND ($7::uuid IS NULL OR a.object_id = $7) \
-               AND ($9::text IS NULL OR a.action ILIKE $9 \
-                    OR a.object_id IN (SELECT id FROM named) \
-                    OR a.actor_id IN (SELECT id FROM named) \
-                    OR (a.object_type = 'job' AND EXISTS (SELECT 1 FROM named_plans) \
+               AND ($9::text[] IS NULL OR a.action = ANY($9) \
+                    OR a.object_id = ANY($10::uuid[]) \
+                    OR a.actor_id = ANY($10::uuid[]) \
+                    OR (cardinality($11::uuid[]) > 0 AND a.object_type = 'job' \
                         AND EXISTS (SELECT 1 FROM jobs j WHERE j.id = a.object_id \
-                                      AND j.plan_id IN (SELECT id FROM named_plans)))) \
+                                      AND j.plan_id = ANY($11::uuid[])))) \
                AND ",
             $tenant
         )
@@ -116,7 +116,7 @@ macro_rules! actor_name_sql {
 macro_rules! list_sql {
     ($tenant:literal) => {
         concat!(
-            names_cte!(),
+            people_cte!(),
             "SELECT a.id, a.tenant_id, a.occurred_at, a.actor_type, a.actor_id, a.source_ip, \
                     a.action, a.object_type, a.object_id, a.diff, ",
             object_name_sql!(),
@@ -124,10 +124,10 @@ macro_rules! list_sql {
             actor_name_sql!(),
             " AS actor_name FROM audit_log a",
             filter_sql!($tenant),
-            " AND ($10::timestamptz IS NULL \
-                  OR (a.occurred_at, a.id) < ($10::timestamptz, $11::uuid)) \
+            " AND ($12::timestamptz IS NULL \
+                  OR (a.occurred_at, a.id) < ($12::timestamptz, $13::uuid)) \
              ORDER BY a.occurred_at DESC, a.id DESC \
-             LIMIT $12 OFFSET $13",
+             LIMIT $14 OFFSET $15",
         )
     };
 }
@@ -135,10 +135,9 @@ macro_rules! list_sql {
 macro_rules! count_sql {
     ($tenant:literal) => {
         concat!(
-            names_cte!(),
             "SELECT count(*) FROM (SELECT 1 FROM audit_log a",
             filter_sql!($tenant),
-            " LIMIT $10) s"
+            " LIMIT $12) s"
         )
     };
 }
@@ -212,7 +211,7 @@ impl Default for AuditPage {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AuditPageResult {
     pub records: Vec<AuditRecord>,
     pub has_more: bool,
@@ -244,6 +243,55 @@ pub async fn list_platform(
     list_rows(tx.as_conn(), ANY_TENANT, filter, page).await
 }
 
+/// What the text of a search matches in the scope of the reader.
+struct SearchMatches {
+    actions: Vec<&'static str>,
+    objects: Vec<Uuid>,
+    plans: Vec<Uuid>,
+}
+
+impl SearchMatches {
+    async fn read(conn: &mut PgConnection, search: &str) -> Result<Self, DbError> {
+        let (plans, objects) = sqlx::query_as::<_, (Vec<Uuid>, Vec<Uuid>)>(NAMED_SQL)
+            .bind(search_pattern(search))
+            .fetch_one(conn)
+            .await
+            .map_err(DbError::Query)?;
+        let wanted = search.to_lowercase();
+        let actions = AuditAction::known()
+            .iter()
+            .map(AuditAction::as_str)
+            .filter(|action| action.contains(&wanted))
+            .collect();
+        Ok(Self {
+            actions,
+            objects,
+            plans,
+        })
+    }
+
+    fn is_empty(&self) -> bool {
+        self.actions.is_empty() && self.objects.is_empty() && self.plans.is_empty()
+    }
+}
+
+macro_rules! bind_filter {
+    ($query:expr, $filter:expr, $search:expr) => {
+        $query
+            .bind($filter.from)
+            .bind($filter.to)
+            .bind($filter.action.as_ref().map(AuditAction::as_str))
+            .bind($filter.actor.as_ref().map(Actor::actor_type))
+            .bind($filter.actor.as_ref().and_then(Actor::actor_id))
+            .bind($filter.object_type.as_deref())
+            .bind($filter.object_id)
+            .bind($filter.tenant_id)
+            .bind($search.as_ref().map(|matches| &matches.actions))
+            .bind($search.as_ref().map(|matches| &matches.objects))
+            .bind($search.as_ref().map(|matches| &matches.plans))
+    };
+}
+
 /// Lists records with a connection.
 ///
 /// The list orders the records by time and identifier, from the newest to the oldest. It reads one
@@ -256,8 +304,8 @@ async fn list_rows(
     filter: &AuditFilter,
     page: &AuditPage,
 ) -> Result<AuditPageResult, DbError> {
-    // The planner prices the job lookup of the search for each row, although few rows reach it.
-    // With that estimate a generic plan scans the whole tenant instead of the period, and the JIT
+    // A generic plan does not know which conditions apply, so it prices the job lookup of the
+    // search for every record: it scans the whole tenant instead of the period, and the JIT
     // compilation takes longer than the scan.
     sqlx::query(
         "SELECT set_config('jit', 'off', true), \
@@ -266,25 +314,23 @@ async fn list_rows(
     .execute(&mut *conn)
     .await
     .map_err(DbError::Query)?;
+    let search = match &filter.search {
+        Some(search) => {
+            let matches = SearchMatches::read(conn, search).await?;
+            if matches.is_empty() {
+                return Ok(AuditPageResult::default());
+            }
+            Some(matches)
+        }
+        None => None,
+    };
     let limit = page.limit.clamp(1, MAX_PAGE_LIMIT);
-    let action = filter.action.as_ref().map(AuditAction::as_str);
-    let actor_type = filter.actor.as_ref().map(Actor::actor_type);
-    let actor_id = filter.actor.as_ref().and_then(Actor::actor_id);
-    let pattern = filter.search.as_deref().map(search_pattern);
     let (cursor_time, cursor_id) = match page.after {
         Some(cursor) => (Some(cursor.occurred_at), Some(cursor.id.as_uuid())),
         None => (None, None),
     };
-    let mut records: Vec<AuditRecord> = sqlx::query_as::<_, Row>(list_sql)
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(action)
-        .bind(actor_type)
-        .bind(actor_id)
-        .bind(filter.object_type.as_deref())
-        .bind(filter.object_id)
-        .bind(filter.tenant_id)
-        .bind(pattern.as_deref())
+    let rows = bind_filter!(sqlx::query_as::<_, Row>(list_sql), filter, search);
+    let mut records: Vec<AuditRecord> = rows
         .bind(cursor_time)
         .bind(cursor_id)
         .bind(limit + 1)
@@ -297,16 +343,7 @@ async fn list_rows(
         .collect();
     let has_more = records.len() as i64 > limit;
     records.truncate(limit as usize);
-    let counted: i64 = sqlx::query_scalar(count_sql)
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(action)
-        .bind(actor_type)
-        .bind(actor_id)
-        .bind(filter.object_type.as_deref())
-        .bind(filter.object_id)
-        .bind(filter.tenant_id)
-        .bind(pattern.as_deref())
+    let counted: i64 = bind_filter!(sqlx::query_scalar(count_sql), filter, search)
         .bind(COUNT_LIMIT + 1)
         .fetch_one(conn)
         .await

@@ -5,6 +5,7 @@
 //! out.
 
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::DbError;
 use crate::agent_search::search_pattern;
@@ -132,8 +133,9 @@ impl CappedCount {
 }
 
 // The binds are the same in each query: $1 plans, $2 repositories, $3 agents, $4 kinds, $5 status,
-// $6 the first and $7 the last creation time, $8 the search pattern. The name subqueries are small
-// tables of the tenant, so the search adds no join to the count.
+// $6 the first and $7 the last creation time, then the plans $8, the agents $9 and the repositories
+// $10 whose name matches the search. The search binds identifiers and not a subquery: PostgreSQL
+// combines the three indexes only for values that it knows when it makes the plan.
 macro_rules! filter_sql {
     () => {
         " WHERE j.kind NOT IN ('snapshots', 'ls') \
@@ -144,10 +146,8 @@ macro_rules! filter_sql {
             AND ($5::text IS NULL OR j.status = $5) \
             AND ($6::timestamptz IS NULL OR j.created_at >= $6) \
             AND ($7::timestamptz IS NULL OR j.created_at <= $7) \
-            AND ($8::text IS NULL \
-                 OR j.plan_id IN (SELECT id FROM plans WHERE name ILIKE $8) \
-                 OR j.agent_id IN (SELECT id FROM agents WHERE hostname ILIKE $8) \
-                 OR j.repository_id IN (SELECT id FROM repositories WHERE name ILIKE $8))"
+            AND ($8::uuid[] IS NULL OR j.plan_id = ANY($8) OR j.agent_id = ANY($9::uuid[]) \
+                 OR j.repository_id = ANY($10::uuid[]))"
     };
 }
 
@@ -180,27 +180,89 @@ fn order_sql(sort: JobSort, descending: bool) -> String {
 }
 
 struct Binds {
-    plans: Vec<uuid::Uuid>,
-    repositories: Vec<uuid::Uuid>,
-    agents: Vec<uuid::Uuid>,
+    plans: Vec<Uuid>,
+    repositories: Vec<Uuid>,
+    agents: Vec<Uuid>,
     kinds: Vec<&'static str>,
     status: Option<&'static str>,
-    search: Option<String>,
+    created_from: Option<OffsetDateTime>,
+    created_to: Option<OffsetDateTime>,
+    named: Option<NameMatches>,
 }
 
-fn binds(filter: &JobFilter) -> Binds {
-    Binds {
-        plans: filter.plan_ids.iter().map(|id| id.as_uuid()).collect(),
-        repositories: filter
-            .repository_ids
-            .iter()
-            .map(|id| id.as_uuid())
-            .collect(),
-        agents: filter.agent_ids.iter().map(|id| id.as_uuid()).collect(),
-        kinds: filter.kinds.iter().map(|kind| kind.as_str()).collect(),
-        status: filter.status.map(JobStatus::as_str),
-        search: filter.search.as_deref().map(search_pattern),
+#[derive(sqlx::FromRow)]
+struct NameMatches {
+    plans: Vec<Uuid>,
+    agents: Vec<Uuid>,
+    repositories: Vec<Uuid>,
+}
+
+impl NameMatches {
+    fn is_empty(&self) -> bool {
+        self.plans.is_empty() && self.agents.is_empty() && self.repositories.is_empty()
     }
+}
+
+impl Binds {
+    /// Prepares the transaction and the binds. `None` when no name matches the search, so the list
+    /// is empty.
+    async fn read(tx: &mut TenantTx<'_>, filter: &JobFilter) -> Result<Option<Self>, DbError> {
+        // A generic plan keeps the conditions of the filters that are not set, and these
+        // conditions hide the indexes of the ones that are.
+        tx.force_custom_plan().await?;
+        let named = match &filter.search {
+            Some(search) => {
+                let named = name_matches(tx, search).await?;
+                if named.is_empty() {
+                    return Ok(None);
+                }
+                Some(named)
+            }
+            None => None,
+        };
+        Ok(Some(Self {
+            plans: filter.plan_ids.iter().map(|id| id.as_uuid()).collect(),
+            repositories: filter
+                .repository_ids
+                .iter()
+                .map(|id| id.as_uuid())
+                .collect(),
+            agents: filter.agent_ids.iter().map(|id| id.as_uuid()).collect(),
+            kinds: filter.kinds.iter().map(|kind| kind.as_str()).collect(),
+            status: filter.status.map(JobStatus::as_str),
+            created_from: filter.created_from,
+            created_to: filter.created_to,
+            named,
+        }))
+    }
+}
+
+async fn name_matches(tx: &mut TenantTx<'_>, search: &str) -> Result<NameMatches, DbError> {
+    sqlx::query_as::<_, NameMatches>(
+        "SELECT ARRAY(SELECT id FROM plans WHERE name ILIKE $1) AS plans, \
+                ARRAY(SELECT id FROM agents WHERE hostname ILIKE $1) AS agents, \
+                ARRAY(SELECT id FROM repositories WHERE name ILIKE $1) AS repositories",
+    )
+    .bind(search_pattern(search))
+    .fetch_one(tx.as_conn())
+    .await
+    .map_err(DbError::Query)
+}
+
+macro_rules! bind_filter {
+    ($query:expr, $bound:expr) => {
+        $query
+            .bind(&$bound.plans)
+            .bind(&$bound.repositories)
+            .bind(&$bound.agents)
+            .bind(&$bound.kinds)
+            .bind($bound.status)
+            .bind($bound.created_from)
+            .bind($bound.created_to)
+            .bind($bound.named.as_ref().map(|named| &named.plans))
+            .bind($bound.named.as_ref().map(|named| &named.agents))
+            .bind($bound.named.as_ref().map(|named| &named.repositories))
+    };
 }
 
 /// Reads one page of the jobs that match the filter.
@@ -210,7 +272,12 @@ pub async fn search(
 ) -> Result<JobSearchResult, DbError> {
     let limit = query.limit.clamp(1, MAX_PAGE_LIMIT);
     let filter = query.filter;
-    let bound = binds(filter);
+    let Some(bound) = Binds::read(tx, filter).await? else {
+        return Ok(JobSearchResult {
+            jobs: Vec::new(),
+            has_more: false,
+        });
+    };
     let (offset, after_time, after_id) = match query.window {
         JobWindow::Offset(offset) => (offset.max(0), None, None),
         JobWindow::After(cursor) => (0, Some(cursor.created_at), Some(cursor.id)),
@@ -218,30 +285,25 @@ pub async fn search(
     let sql = format!(
         "SELECT {columns}, p.name AS plan_name, a.hostname AS agent_hostname, \
                 r.name AS repository_name {joins} {filter}{group} \
-           AND ($9::timestamptz IS NULL OR (j.created_at, j.id) < ($9, $10)) \
-         ORDER BY {order} LIMIT $11 OFFSET $12",
+           AND ($11::timestamptz IS NULL OR (j.created_at, j.id) < ($11, $12)) \
+         ORDER BY {order} LIMIT $13 OFFSET $14",
         columns = job_columns!("j."),
         joins = joins_sql!(),
         filter = filter_sql!(),
         group = filter.group.map_or("", JobGroup::condition),
         order = order_sql(query.sort, query.descending),
     );
-    let rows = sqlx::query_as::<_, DetailRow>(sqlx::AssertSqlSafe(sql))
-        .bind(&bound.plans)
-        .bind(&bound.repositories)
-        .bind(&bound.agents)
-        .bind(&bound.kinds)
-        .bind(bound.status)
-        .bind(filter.created_from)
-        .bind(filter.created_to)
-        .bind(bound.search.as_deref())
-        .bind(after_time)
-        .bind(after_id)
-        .bind(limit + 1)
-        .bind(offset)
-        .fetch_all(tx.as_conn())
-        .await
-        .map_err(DbError::Query)?;
+    let rows = bind_filter!(
+        sqlx::query_as::<_, DetailRow>(sqlx::AssertSqlSafe(sql)),
+        bound
+    )
+    .bind(after_time)
+    .bind(after_id)
+    .bind(limit + 1)
+    .bind(offset)
+    .fetch_all(tx.as_conn())
+    .await
+    .map_err(DbError::Query)?;
     let has_more = rows.len() as i64 > limit;
     let jobs = rows
         .into_iter()
@@ -253,7 +315,10 @@ pub async fn search(
 
 /// Counts the jobs that match the filter on all pages.
 pub async fn total(tx: &mut TenantTx<'_>, filter: &JobFilter) -> Result<CappedCount, DbError> {
-    count(tx, &binds(filter), filter, filter.group).await
+    match Binds::read(tx, filter).await? {
+        Some(bound) => count(tx, &bound, filter.group).await,
+        None => Ok(CappedCount::default()),
+    }
 }
 
 /// The jobs of each state tab under the filter, and of the tab of all jobs.
@@ -287,11 +352,13 @@ pub async fn group_counts(
         group: None,
         ..filter.clone()
     };
-    let bound = binds(&unfiltered);
-    let all = count(tx, &bound, &unfiltered, None).await?;
+    let Some(bound) = Binds::read(tx, &unfiltered).await? else {
+        return Ok(GroupCounts::default());
+    };
+    let all = count(tx, &bound, None).await?;
     let mut groups = Vec::with_capacity(JobGroup::ALL.len());
     for group in JobGroup::ALL {
-        groups.push((group, count(tx, &bound, &unfiltered, Some(group)).await?));
+        groups.push((group, count(tx, &bound, Some(group)).await?));
     }
     Ok(GroupCounts { all, groups })
 }
@@ -299,23 +366,14 @@ pub async fn group_counts(
 async fn count(
     tx: &mut TenantTx<'_>,
     bound: &Binds,
-    filter: &JobFilter,
     group: Option<JobGroup>,
 ) -> Result<CappedCount, DbError> {
     let sql = format!(
-        "SELECT count(*) FROM (SELECT 1 FROM jobs j {filter}{group} LIMIT $9) s",
+        "SELECT count(*) FROM (SELECT 1 FROM jobs j {filter}{group} LIMIT $11) s",
         filter = filter_sql!(),
         group = group.map_or("", JobGroup::condition),
     );
-    let counted: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .bind(&bound.plans)
-        .bind(&bound.repositories)
-        .bind(&bound.agents)
-        .bind(&bound.kinds)
-        .bind(bound.status)
-        .bind(filter.created_from)
-        .bind(filter.created_to)
-        .bind(bound.search.as_deref())
+    let counted: i64 = bind_filter!(sqlx::query_scalar(sqlx::AssertSqlSafe(sql)), bound)
         .bind(COUNT_LIMIT + 1)
         .fetch_one(tx.as_conn())
         .await
