@@ -4,6 +4,8 @@
 //! authoritative check. They never touch a file system: the agent resolves symbolic links before it
 //! calls [`is_within`].
 
+use crate::validate::split_drive;
+
 /// Which separators and case rules a path follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathFlavor {
@@ -63,16 +65,9 @@ fn posix_components(path: &str) -> Option<Vec<String>> {
 fn windows_components(path: &str) -> Option<Vec<String>> {
     // `canonicalize` returns the verbatim form, so the check reads it like the plain drive path.
     let path = path.strip_prefix(r"\\?\").unwrap_or(path);
-    let bytes = path.as_bytes();
-    let drive_form = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'\\' || bytes[2] == b'/');
-    if !drive_form {
-        return None;
-    }
-    let mut parts = vec![format!("{}:", path[..1].to_lowercase())];
-    for part in path[3..].split(['\\', '/']).filter(|part| !part.is_empty()) {
+    let (letter, rest) = split_drive(path)?;
+    let mut parts = vec![format!("{}:", letter.to_ascii_lowercase())];
+    for part in rest.split(['\\', '/']).filter(|part| !part.is_empty()) {
         if part == "." || part == ".." || part.contains(':') {
             return None;
         }

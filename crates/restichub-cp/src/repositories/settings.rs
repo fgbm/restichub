@@ -388,11 +388,10 @@ pub(crate) fn stored_location(repository: &Repository) -> String {
     }
 }
 
-/// The secret values of a create or an update, after validation.
 pub(super) struct Credentials {
-    s3_access_key: Option<SecretString>,
-    s3_secret_key: Option<SecretString>,
-    rest_password: Option<SecretString>,
+    pub s3_access_key: Option<SecretString>,
+    pub s3_secret_key: Option<SecretString>,
+    pub rest_password: Option<SecretString>,
 }
 
 /// Checks the secret fields against the backend kind (FR-RP-01).
@@ -515,85 +514,58 @@ pub(super) async fn bind_new_credentials(
 }
 
 /// Replaces the values of the backend credentials that the update carries.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn replace_credentials(
     tx: &mut restichub_db::TenantTx<'_>,
     provider: &dyn restichub_secrets::KekProvider,
     owner: &str,
     kind: &BackendKind,
     secrets: &mut RepositorySecrets,
-    s3_access_key: Option<SecretString>,
-    s3_secret_key: Option<SecretString>,
-    rest_password: Option<SecretString>,
+    update: Credentials,
     created_by: Option<restichub_db::UserId>,
 ) -> Result<(), ApiError> {
-    if *kind != BackendKind::S3 && (s3_access_key.is_some() || s3_secret_key.is_some()) {
+    if *kind != BackendKind::S3
+        && (update.s3_access_key.is_some() || update.s3_secret_key.is_some())
+    {
         return Err(ApiError::invalid_field("s3_access_key", Reason::Unknown));
     }
-    if *kind != BackendKind::Rest && rest_password.is_some() {
+    if *kind != BackendKind::Rest && update.rest_password.is_some() {
         return Err(ApiError::invalid_field("rest_password", Reason::Unknown));
     }
-    if let Some(value) = s3_access_key {
-        validate_secret_value("s3_access_key", &value)?;
-        match secrets.s3_access_key {
-            Some(id) => {
-                replace_bound_secret(tx, provider, id, SecretPurpose::S3AccessKey, &value).await?
-            }
+    let fields = [
+        (
+            "s3_access_key",
+            "s3-access-key",
+            SecretPurpose::S3AccessKey,
+            update.s3_access_key,
+            &mut secrets.s3_access_key,
+        ),
+        (
+            "s3_secret_key",
+            "s3-secret-key",
+            SecretPurpose::S3SecretKey,
+            update.s3_secret_key,
+            &mut secrets.s3_secret_key,
+        ),
+        (
+            "rest_password",
+            "rest-password",
+            SecretPurpose::RestServerPassword,
+            update.rest_password,
+            &mut secrets.rest_password,
+        ),
+    ];
+    for (field, suffix, purpose, value, stored) in fields {
+        let Some(value) = value else {
+            continue;
+        };
+        validate_secret_value(field, &value)?;
+        match *stored {
+            Some(id) => replace_bound_secret(tx, provider, id, purpose, &value).await?,
             None => {
-                secrets.s3_access_key = Some(
-                    create_bound_secret(
-                        tx,
-                        provider,
-                        &format!("{owner}.s3-access-key"),
-                        SecretPurpose::S3AccessKey,
-                        &value,
-                        created_by,
-                    )
-                    .await?,
-                )
-            }
-        }
-    }
-    if let Some(value) = s3_secret_key {
-        validate_secret_value("s3_secret_key", &value)?;
-        match secrets.s3_secret_key {
-            Some(id) => {
-                replace_bound_secret(tx, provider, id, SecretPurpose::S3SecretKey, &value).await?
-            }
-            None => {
-                secrets.s3_secret_key = Some(
-                    create_bound_secret(
-                        tx,
-                        provider,
-                        &format!("{owner}.s3-secret-key"),
-                        SecretPurpose::S3SecretKey,
-                        &value,
-                        created_by,
-                    )
-                    .await?,
-                )
-            }
-        }
-    }
-    if let Some(value) = rest_password {
-        validate_secret_value("rest_password", &value)?;
-        match secrets.rest_password {
-            Some(id) => {
-                replace_bound_secret(tx, provider, id, SecretPurpose::RestServerPassword, &value)
-                    .await?
-            }
-            None => {
-                secrets.rest_password = Some(
-                    create_bound_secret(
-                        tx,
-                        provider,
-                        &format!("{owner}.rest-password"),
-                        SecretPurpose::RestServerPassword,
-                        &value,
-                        created_by,
-                    )
-                    .await?,
-                )
+                let name = format!("{owner}.{suffix}");
+                *stored = Some(
+                    create_bound_secret(tx, provider, &name, purpose, &value, created_by).await?,
+                );
             }
         }
     }

@@ -6,7 +6,7 @@
 
 use time::{Duration, OffsetDateTime};
 
-use restichub_proto::validate::has_forbidden;
+use restichub_proto::validate::{has_forbidden, split_drive};
 
 use crate::password::{self, PasswordError};
 
@@ -545,15 +545,10 @@ fn validate_path(
     if value.chars().count() > MAX_PATH {
         return Err(ValidationError::new(field, Reason::TooLong));
     }
-    let bytes = value.as_bytes();
-    let drive = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && matches!(bytes[2], b'\\' | b'/');
     let body = if let Some(rest) = value.strip_prefix('/') {
         rest
-    } else if drive {
-        &value[3..]
+    } else if let Some((_, rest)) = split_drive(value) {
+        rest
     } else if template_root && value.starts_with("{{") {
         value
     } else {

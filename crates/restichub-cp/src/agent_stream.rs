@@ -42,7 +42,7 @@ pub use registry::{JobSend, StreamRegistry, cancel_jobs_and_close};
 
 pub use identity::PeerInfo;
 use identity::{check_registry, peer_identity, touch_connected};
-use session::run_stream;
+use session::{StreamSession, run_stream};
 pub use sweeps::{
     LAST_SEEN_INTERVAL, REVOCATION_SWEEP_INTERVAL, flush_last_seen, spawn_last_seen_flush,
     spawn_revocation_sweep, sweep_revoked,
@@ -144,21 +144,14 @@ impl AgentService for AgentStreamService {
 
         let mut inbound = request.into_inner();
         let state = self.state.clone();
-        let agent = identity.agent;
-        let task_identity = identity.clone();
-        tokio::spawn(async move {
-            run_stream(
-                state,
-                task_identity,
-                agent,
-                generation,
-                &mut inbound,
-                tx,
-                close_rx,
-                rotation,
-            )
-            .await;
-        });
+        let session = StreamSession {
+            identity,
+            generation,
+            tx,
+            close_rx,
+            rotation,
+        };
+        tokio::spawn(async move { run_stream(state, session, &mut inbound).await });
 
         let outbound = ReceiverStream::new(rx).map(Ok::<_, Status>);
         Ok(Response::new(Box::pin(outbound)))

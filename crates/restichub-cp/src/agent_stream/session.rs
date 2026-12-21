@@ -55,22 +55,33 @@ fn clean_roots(roots: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// One registered stream: who it belongs to and how the rest of the control plane reaches it.
+pub(super) struct StreamSession {
+    pub identity: PeerIdentity,
+    pub generation: u64,
+    pub tx: mpsc::Sender<ControlMessage>,
+    pub close_rx: watch::Receiver<bool>,
+    pub rotation: Option<broadcast::Receiver<RotationEvent>>,
+}
+
 /// Runs the message loop of one stream: the heartbeat, the `last_seen_at` batch, the inbound
 /// messages and the rotation delivery (FR-ID-07, ADR-0026).
 ///
 /// The stream closes when the agent sends nothing for [`IDLE_CLOSE`]. `last_seen_at` is
 /// buffered only for a stream that reported activity since the last tick.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_stream(
     state: AppState,
-    mut identity: PeerIdentity,
-    agent: AgentId,
-    generation: u64,
+    session: StreamSession,
     inbound: &mut Streaming<AgentMessage>,
-    tx: mpsc::Sender<ControlMessage>,
-    mut close_rx: watch::Receiver<bool>,
-    mut rotation: Option<broadcast::Receiver<RotationEvent>>,
 ) {
+    let StreamSession {
+        mut identity,
+        generation,
+        tx,
+        mut close_rx,
+        mut rotation,
+    } = session;
+    let agent = identity.agent;
     // The dispatcher ignores the stream until the hello told which capabilities this connection
     // has (FR-PR-09).
     let hello = tokio::select! {
