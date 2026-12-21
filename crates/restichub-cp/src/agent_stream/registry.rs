@@ -15,10 +15,10 @@ pub const CANCEL_GRACE_SECONDS: u32 = 30;
 /// a reconnect removes only its own entry (FR-ID-08).
 struct StreamEntry {
     generation: u64,
-    tenant: TenantId,
+    pub(super) tenant: TenantId,
     /// The serial that the stream authenticated with, in lower-case hexadecimal. A confirmed
     /// rotation replaces it.
-    serial_hex: String,
+    pub(super) serial_hex: String,
     close: watch::Sender<bool>,
     out: mpsc::Sender<ControlMessage>,
     /// Set by the `AgentHello` of this connection. An entry without it is not online for the
@@ -391,5 +391,81 @@ fn cancel_message(job: JobId) -> ControlMessage {
             job_id: job.to_string(),
             grace_period_seconds: crate::agent_stream::registry::CANCEL_GRACE_SECONDS,
         })),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use restichub_db::{AgentId, JobId, TenantId};
+    use uuid::Uuid;
+
+    use super::StreamRegistry;
+
+    #[test]
+    fn a_second_stream_closes_the_first() {
+        let registry = StreamRegistry::new();
+        let agent = AgentId::new();
+        let (close_a, mut a) = tokio::sync::watch::channel(false);
+        let (tx_a, _rx_a) = tokio::sync::mpsc::channel(1);
+        registry.open(agent, TenantId::new(), String::new(), close_a, tx_a);
+        let (close_b, _b) = tokio::sync::watch::channel(false);
+        let (tx_b, _rx_b) = tokio::sync::mpsc::channel(1);
+        let generation = registry.open(agent, TenantId::new(), String::new(), close_b, tx_b);
+        assert!(*a.borrow_and_update(), "the first stream must close");
+        assert!(registry.online_agents().is_empty(), "no hello yet");
+        assert!(registry.set_hello(agent, generation, Vec::new(), Vec::new()));
+        assert_eq!(registry.online_agents(), vec![agent]);
+        assert!(registry.close_by_agent(agent));
+    }
+
+    /// FR-ID-03: a confirmation that lands between the snapshot and the registry query keeps the
+    /// stream alive and sends no cancellation.
+    #[test]
+    fn fr_id_03_a_confirmation_after_the_snapshot_keeps_the_stream() {
+        let registry = StreamRegistry::new();
+        let agent = AgentId::new();
+        let (close, mut closed) = tokio::sync::watch::channel(false);
+        let (tx, mut out) = tokio::sync::mpsc::channel(4);
+        let generation = registry.open(agent, TenantId::new(), "aa".to_owned(), close, tx);
+        let snapshot = registry.open_streams();
+        assert_eq!(snapshot[0].2, "aa");
+
+        registry.set_serial(agent, generation, "bb".to_owned());
+        let jobs = [JobId::new()];
+        assert!(!registry.cancel_jobs_and_close_with_serial(agent, "aa", &jobs));
+        registry.close_many_with_serial(&[(agent, "aa".to_owned())]);
+        assert!(!*closed.borrow_and_update(), "the stream must stay open");
+        assert!(out.try_recv().is_err(), "no cancellation may be sent");
+
+        assert!(registry.cancel_jobs_and_close_with_serial(agent, "bb", &jobs));
+        assert!(*closed.borrow_and_update());
+        assert!(
+            out.try_recv().is_ok(),
+            "the cancellation precedes the close"
+        );
+    }
+
+    #[test]
+    fn an_acknowledgement_before_the_rotation_is_applied() {
+        let registry = StreamRegistry::new();
+        let agent = AgentId::new();
+        let (close, _rx) = tokio::sync::watch::channel(false);
+        let (tx, _out) = tokio::sync::mpsc::channel(1);
+        registry.open(agent, TenantId::new(), String::new(), close, tx);
+        // The acknowledgement arrives before the rotation is recorded.
+        assert!(registry.ack(agent, "key-2").is_none());
+        let pending = Uuid::now_v7();
+        assert_eq!(registry.note_rotation(pending, "key-2"), Some(pending));
+    }
+
+    /// Many acknowledgements keep at most one pending entry for each agent.
+    #[test]
+    fn many_acknowledgements_keep_one_pending_entry_for_each_agent() {
+        let registry = StreamRegistry::new();
+        let agent = AgentId::new();
+        for index in 0..10_000u32 {
+            registry.ack(agent, &format!("key-{index}"));
+        }
+        assert_eq!(registry.pending_ack_count(), 1);
     }
 }

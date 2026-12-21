@@ -7,14 +7,19 @@
 
 pub(crate) mod error;
 
+mod auth;
+mod cli;
+mod migration;
+mod queue;
+mod tenancy;
+
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use restichub_secrets::{EnvReader, SecretString, SystemEnv, read_secret};
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use serde::Deserialize;
 
 use axum::http::Uri;
 
@@ -23,7 +28,15 @@ use crate::queue::config::QueueConfig;
 use crate::trusted_proxies::TrustedProxies;
 
 pub use error::ConfigError;
-pub(crate) use error::boolean;
+
+pub use auth::AuthConfig;
+use auth::{AuthSection, auth_config};
+pub use cli::{Cli, Command, parse_args};
+pub use migration::MigrationConfig;
+use migration::split_url_password;
+use queue::{QueueSection, queue_config};
+pub use tenancy::{TenancyConfig, TenancyMode};
+use tenancy::{TenancySection, tenancy_config};
 
 pub const CONFIG_PATH_ENV: &str = "RESTICHUB_CONFIG";
 pub const LISTEN_ADDR_ENV: &str = "RESTICHUB_LISTEN_ADDR";
@@ -84,14 +97,6 @@ pub const QUEUE_GLOBAL_LIMIT_ENV: &str = "RESTICHUB_QUEUE_GLOBAL_LIMIT";
 /// The seconds that the control plane waits for an acknowledgement before it sends a job again
 /// (FR-PR-06).
 pub const QUEUE_LEASE_SECS_ENV: &str = "RESTICHUB_QUEUE_LEASE_SECS";
-/// The shortest lease that the configuration accepts.
-const MIN_QUEUE_LEASE: Duration = Duration::from_secs(15);
-/// The longest lease that the configuration accepts. A larger value is far beyond any real need;
-/// the bound keeps the date arithmetic of the dispatcher in range.
-const MAX_QUEUE_LEASE: Duration = Duration::from_secs(24 * 60 * 60);
-/// The longest session lifetime that the configuration accepts. A larger value is far beyond any
-/// real need; the bound keeps the date arithmetic of the sign-in in range.
-const MAX_SESSION_LIFETIME: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 /// The lock results after which a job goes to the dead-letter status (FR-SC-05).
 pub const QUEUE_LOCK_RETRY_LIMIT_ENV: &str = "RESTICHUB_QUEUE_LOCK_RETRY_LIMIT";
 /// The seconds before the first lock retry. The delay doubles for each retry (FR-SC-05).
@@ -111,141 +116,14 @@ const DEFAULT_LISTEN_ADDR: &str = "127.0.0.1:8080";
 const DEFAULT_LOG_LEVEL: &str = "info";
 const DEFAULT_MAX_CONNECTIONS: u32 = 10;
 const DEFAULT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
-const DEFAULT_SESSION_IDLE: Duration = Duration::from_secs(30 * 60);
-const DEFAULT_SESSION_ABSOLUTE: Duration = Duration::from_secs(12 * 60 * 60);
-const DEFAULT_SIGN_IN_USER_RATE: u32 = 10;
-const DEFAULT_SIGN_IN_IP_RATE: u32 = 30;
-const DEFAULT_TENANT_NAME: &str = "default";
 /// Covers 2000 agents and a margin (ADR-0026).
 const DEFAULT_AGENT_MAX_CONNECTIONS: usize = 2200;
 const DEFAULT_EVENTS_MAX_STREAMS: usize = 2000;
-
-/// The mode changes the API surface and the user interface. It never changes the storage model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum TenancyMode {
-    #[default]
-    Single,
-    Multi,
-}
-
-impl TenancyMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Single => "single",
-            Self::Multi => "multi",
-        }
-    }
-
-    pub fn is_single(self) -> bool {
-        matches!(self, Self::Single)
-    }
-
-    /// `None` on an unknown string.
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "single" => Some(Self::Single),
-            "multi" => Some(Self::Multi),
-            _ => None,
-        }
-    }
-}
-
-/// The tenancy mode of the process and the name of the tenant that single mode uses (ADR-0024).
-#[derive(Debug, Clone)]
-pub struct TenancyConfig {
-    pub mode: TenancyMode,
-    /// The tenant that single mode uses and that the switch from multi mode expects.
-    pub default_tenant: String,
-}
-
-impl TenancyConfig {
-    pub fn single(default_tenant: impl Into<String>) -> Self {
-        Self {
-            mode: TenancyMode::Single,
-            default_tenant: default_tenant.into(),
-        }
-    }
-
-    pub fn multi() -> Self {
-        Self {
-            mode: TenancyMode::Multi,
-            default_tenant: DEFAULT_TENANT_NAME.to_owned(),
-        }
-    }
-}
-
-impl Default for TenancyConfig {
-    fn default() -> Self {
-        Self::single(DEFAULT_TENANT_NAME)
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum Command {
-    Version,
-    Serve(Box<Cli>),
-    /// Apply the database migrations and stop.
-    Migrate(Box<Cli>),
-    /// Rotate the job signing key set and retire the current key for a compromise (ADR-0030).
-    CompromiseSigningKey {
-        cli: Box<Cli>,
-        /// The key that the operator believes is current. Another current key stops the command.
-        expected_key_id: String,
-    },
-    /// Print the identifier of the current job signing key.
-    ShowSigningKey(Box<Cli>),
-}
-
-#[derive(Debug, Default, Clone)]
-pub struct Cli {
-    pub config_path: Option<PathBuf>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
     Text,
     Json,
-}
-
-/// Local authentication configuration (ADR-0023, section Local authentication).
-#[derive(Debug, Clone)]
-pub struct AuthConfig {
-    pub session_idle: Duration,
-    pub session_absolute: Duration,
-    /// Sign-in attempts for each `(tenant, username)` pair in one minute.
-    pub sign_in_user_rate: u32,
-    /// Sign-in attempts for each source IP address in one minute.
-    pub sign_in_ip_rate: u32,
-    /// Turns off the `Secure` attribute and the `__Host-` prefix of the session cookie.
-    ///
-    /// The value is for local development over plain HTTP. It is a loud risk.
-    pub insecure_cookies: bool,
-    /// The largest number of concurrent password hashes.
-    ///
-    /// The default is the number of available CPUs. Argon2id uses about 19 MiB of memory for each
-    /// hash, so the semaphore bounds the memory of the process.
-    pub max_concurrent_hashes: u32,
-}
-
-impl Default for AuthConfig {
-    fn default() -> Self {
-        Self {
-            session_idle: DEFAULT_SESSION_IDLE,
-            session_absolute: DEFAULT_SESSION_ABSOLUTE,
-            sign_in_user_rate: DEFAULT_SIGN_IN_USER_RATE,
-            sign_in_ip_rate: DEFAULT_SIGN_IN_IP_RATE,
-            insecure_cookies: false,
-            max_concurrent_hashes: default_max_concurrent_hashes(),
-        }
-    }
-}
-
-fn default_max_concurrent_hashes() -> u32 {
-    std::thread::available_parallelism()
-        .map(|count| count.get() as u32)
-        .unwrap_or(4)
-        .max(1)
 }
 
 /// The configuration of the control plane at run time.
@@ -525,68 +403,6 @@ impl Config {
     }
 }
 
-/// Parses the command-line arguments.
-///
-/// The function reads the subcommands `serve` (the default), `migrate`, `show-signing-key` and
-/// `compromise-signing-key`, and the arguments `--config <path>`, `--config=<path>`,
-/// `--expected-key-id <id>`, `--version` and `-V`. The command `compromise-signing-key` needs
-/// `--expected-key-id`.
-pub fn parse_args<I>(args: I) -> Result<Command, ConfigError>
-where
-    I: IntoIterator<Item = String>,
-{
-    let mut config_path = None;
-    let mut expected_key_id = None;
-    let mut mode = Mode::Serve;
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--version" | "-V" => return Ok(Command::Version),
-            "serve" => mode = Mode::Serve,
-            "migrate" => mode = Mode::Migrate,
-            "compromise-signing-key" => mode = Mode::CompromiseSigningKey,
-            "show-signing-key" => mode = Mode::ShowSigningKey,
-            "--expected-key-id" => {
-                expected_key_id = Some(args.next().ok_or(ConfigError::ExpectedKeyIdMissing)?);
-            }
-            "--config" => {
-                let value = args.next().ok_or(ConfigError::ConfigPathMissing)?;
-                config_path = Some(PathBuf::from(value));
-            }
-            _ => {
-                if let Some(value) = arg.strip_prefix("--config=") {
-                    config_path = Some(PathBuf::from(value));
-                } else if let Some(value) = arg.strip_prefix("--expected-key-id=") {
-                    expected_key_id = Some(value.to_owned());
-                } else {
-                    return Err(ConfigError::UnknownArgument(arg));
-                }
-            }
-        }
-    }
-    let cli = Box::new(Cli { config_path });
-    if let (Some(_), Mode::Serve | Mode::Migrate | Mode::ShowSigningKey) = (&expected_key_id, &mode)
-    {
-        return Err(ConfigError::UnknownArgument("--expected-key-id".to_owned()));
-    }
-    Ok(match mode {
-        Mode::Serve => Command::Serve(cli),
-        Mode::Migrate => Command::Migrate(cli),
-        Mode::ShowSigningKey => Command::ShowSigningKey(cli),
-        Mode::CompromiseSigningKey => Command::CompromiseSigningKey {
-            cli,
-            expected_key_id: expected_key_id.ok_or(ConfigError::ExpectedKeyIdRequired)?,
-        },
-    })
-}
-
-enum Mode {
-    Serve,
-    Migrate,
-    ShowSigningKey,
-    CompromiseSigningKey,
-}
-
 /// Each field is optional so that the environment can override it.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -623,17 +439,6 @@ struct FileConfig {
 
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct QueueSection {
-    agent_limit: Option<usize>,
-    repository_limit: Option<usize>,
-    global_limit: Option<usize>,
-    lease_secs: Option<u64>,
-    lock_retry_limit: Option<u32>,
-    lock_retry_base_secs: Option<u64>,
-}
-
-#[derive(Debug, Default, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ServerConfig {
     trusted_proxies: Option<Vec<String>>,
     insecure_cookies: Option<bool>,
@@ -641,25 +446,8 @@ struct ServerConfig {
 
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AuthSection {
-    session_idle_secs: Option<u64>,
-    session_absolute_secs: Option<u64>,
-    sign_in_user_rate: Option<u32>,
-    sign_in_ip_rate: Option<u32>,
-    max_concurrent_hashes: Option<u32>,
-}
-
-#[derive(Debug, Default, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct SecretsSection {
     kek_file: Option<PathBuf>,
-}
-
-#[derive(Debug, Default, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TenancySection {
-    mode: Option<TenancyMode>,
-    default_tenant: Option<String>,
 }
 
 impl FileConfig {
@@ -717,82 +505,6 @@ fn trusted_proxies(
     })
 }
 
-/// Reads the local authentication settings.
-///
-/// Environment values override the file.
-fn auth_config(
-    env: &dyn EnvReader,
-    auth: Option<&AuthSection>,
-    server: Option<&ServerConfig>,
-) -> Result<AuthConfig, ConfigError> {
-    let defaults = AuthConfig::default();
-    let session_idle_secs = number(
-        env,
-        SESSION_IDLE_ENV,
-        auth.and_then(|a| a.session_idle_secs),
-    )?
-    .unwrap_or(defaults.session_idle.as_secs());
-    let session_absolute_secs = number(
-        env,
-        SESSION_ABSOLUTE_ENV,
-        auth.and_then(|a| a.session_absolute_secs),
-    )?
-    .unwrap_or(defaults.session_absolute.as_secs());
-    let sign_in_user_rate = number(
-        env,
-        SIGN_IN_USER_RATE_ENV,
-        auth.and_then(|a| a.sign_in_user_rate),
-    )?
-    .unwrap_or(defaults.sign_in_user_rate);
-    let sign_in_ip_rate = number(
-        env,
-        SIGN_IN_IP_RATE_ENV,
-        auth.and_then(|a| a.sign_in_ip_rate),
-    )?
-    .unwrap_or(defaults.sign_in_ip_rate);
-    let insecure_cookies = boolean(
-        env,
-        INSECURE_COOKIES_ENV,
-        server.and_then(|s| s.insecure_cookies),
-    )?
-    .unwrap_or(false);
-    let max_concurrent_hashes = number(
-        env,
-        MAX_CONCURRENT_HASHES_ENV,
-        auth.and_then(|a| a.max_concurrent_hashes),
-    )?
-    .unwrap_or(defaults.max_concurrent_hashes)
-    .max(1);
-    if session_idle_secs == 0 || session_absolute_secs == 0 {
-        return Err(ConfigError::Invalid {
-            name: "auth.session_idle_secs",
-            reason: "the value must be at least 1".to_owned(),
-        });
-    }
-    for (name, secs) in [
-        (SESSION_IDLE_ENV, session_idle_secs),
-        (SESSION_ABSOLUTE_ENV, session_absolute_secs),
-    ] {
-        if secs > MAX_SESSION_LIFETIME.as_secs() {
-            return Err(ConfigError::Invalid {
-                name,
-                reason: format!(
-                    "the session lifetime must be at most {} seconds",
-                    MAX_SESSION_LIFETIME.as_secs()
-                ),
-            });
-        }
-    }
-    Ok(AuthConfig {
-        session_idle: Duration::from_secs(session_idle_secs),
-        session_absolute: Duration::from_secs(session_absolute_secs),
-        sign_in_user_rate,
-        sign_in_ip_rate,
-        insecure_cookies,
-        max_concurrent_hashes,
-    })
-}
-
 /// Reads the secret handling settings.
 ///
 /// Environment values override the file. The function does not reject both sources: the KEK provider
@@ -804,89 +516,6 @@ fn secrets_config(env: &dyn EnvReader, secrets: Option<&SecretsSection>) -> Secr
         .map(PathBuf::from)
         .or_else(|| secrets.and_then(|section| section.kek_file.clone()));
     SecretsConfig { kek_file }
-}
-
-/// Reads the tenancy settings (ADR-0024).
-///
-/// Environment values override the file. The mode default is `single`. The name of the default
-/// tenant obeys the tenant name rule, so the reserved name `platform` is refused.
-fn tenancy_config(
-    env: &dyn EnvReader,
-    tenancy: Option<&TenancySection>,
-) -> Result<TenancyConfig, ConfigError> {
-    let mode = match env.get(TENANCY_MODE_ENV) {
-        Some(value) => TenancyMode::parse(&value).ok_or_else(|| ConfigError::Invalid {
-            name: "tenancy.mode",
-            reason: format!("`{value}` is not `single` or `multi`"),
-        })?,
-        None => tenancy.and_then(|section| section.mode).unwrap_or_default(),
-    };
-    let default_tenant = env
-        .get(TENANCY_DEFAULT_TENANT_ENV)
-        .or_else(|| tenancy.and_then(|section| section.default_tenant.clone()))
-        .unwrap_or_else(|| DEFAULT_TENANT_NAME.to_owned());
-    let default_tenant =
-        crate::validation::validate_tenant_name("tenancy.default_tenant", &default_tenant)
-            .map_err(|error| ConfigError::Invalid {
-                name: "tenancy.default_tenant",
-                reason: error.reason.as_str().to_owned(),
-            })?;
-    Ok(TenancyConfig {
-        mode,
-        default_tenant,
-    })
-}
-
-/// Reads the queue settings. A limit below one is raised to one, so the queue never stalls.
-fn queue_config(
-    env: &dyn EnvReader,
-    file: Option<&QueueSection>,
-) -> Result<QueueConfig, ConfigError> {
-    let defaults = QueueConfig::default();
-    let section = file.cloned().unwrap_or_default();
-    let secs = |name: &'static str, file: Option<u64>, default: Duration| {
-        number(env, name, file).map(|value| value.map(Duration::from_secs).unwrap_or(default))
-    };
-    Ok(QueueConfig {
-        agent_limit: number(env, QUEUE_AGENT_LIMIT_ENV, section.agent_limit)?
-            .unwrap_or(defaults.agent_limit)
-            .max(1),
-        repository_limit: number(env, QUEUE_REPOSITORY_LIMIT_ENV, section.repository_limit)?
-            .unwrap_or(defaults.repository_limit)
-            .max(1),
-        global_limit: number(env, QUEUE_GLOBAL_LIMIT_ENV, section.global_limit)?
-            .unwrap_or(defaults.global_limit)
-            .max(1),
-        lease: lease(secs(
-            QUEUE_LEASE_SECS_ENV,
-            section.lease_secs,
-            defaults.lease,
-        )?)?,
-        lock_retry_limit: number(env, QUEUE_LOCK_RETRY_LIMIT_ENV, section.lock_retry_limit)?
-            .unwrap_or(defaults.lock_retry_limit)
-            .max(1),
-        lock_retry_base: secs(
-            QUEUE_LOCK_RETRY_BASE_SECS_ENV,
-            section.lock_retry_base_secs,
-            defaults.lock_retry_base,
-        )?,
-        ..defaults
-    })
-}
-
-/// A short lease makes the queue send a job again before the agent can acknowledge it.
-fn lease(value: Duration) -> Result<Duration, ConfigError> {
-    if value < MIN_QUEUE_LEASE || value > MAX_QUEUE_LEASE {
-        return Err(ConfigError::Invalid {
-            name: QUEUE_LEASE_SECS_ENV,
-            reason: format!(
-                "the lease must be from {} to {} seconds",
-                MIN_QUEUE_LEASE.as_secs(),
-                MAX_QUEUE_LEASE.as_secs()
-            ),
-        });
-    }
-    Ok(value)
 }
 
 fn number<T: std::str::FromStr>(
@@ -904,95 +533,6 @@ fn number<T: std::str::FromStr>(
         },
         None => Ok(file),
     }
-}
-
-/// The command reads only the migration URL and the migration password. The server path does not
-/// accept migration credentials.
-#[derive(Debug)]
-pub struct MigrationConfig {
-    /// Holds no password.
-    pub url: String,
-    pub password: Option<SecretString>,
-}
-
-impl MigrationConfig {
-    pub fn load(cli: &Cli) -> Result<Self, ConfigError> {
-        Self::load_with(cli, &SystemEnv)
-    }
-
-    pub fn load_with(cli: &Cli, env: &dyn EnvReader) -> Result<Self, ConfigError> {
-        let file_path = cli
-            .config_path
-            .clone()
-            .or_else(|| env.get(CONFIG_PATH_ENV).map(PathBuf::from));
-        let file = match file_path {
-            Some(path) => FileConfig::from_path(&path)?,
-            None => FileConfig::default(),
-        };
-        let url = env
-            .get(DATABASE_MIGRATION_URL_ENV)
-            .or(file.database_migration_url)
-            .ok_or_else(|| ConfigError::Invalid {
-                name: "database_migration_url",
-                reason: "the value is not set".to_owned(),
-            })?;
-        let password_file = env
-            .get(DATABASE_MIGRATION_PASSWORD_FILE_ENV)
-            .map(PathBuf::from)
-            .or(file.database_migration_password_file);
-        let (url, url_password) = split_url_password(&url);
-        if password_file.is_some() && url_password.is_some() {
-            return Err(ConfigError::MigrationPasswordFileWithUrlPassword);
-        }
-        let password =
-            if password_file.is_some() || env.get(DATABASE_MIGRATION_PASSWORD_ENV).is_some() {
-                Some(read_secret(
-                    password_file.as_deref(),
-                    DATABASE_MIGRATION_PASSWORD_ENV,
-                    env,
-                )?)
-            } else {
-                None
-            };
-        let password = match (password, url_password) {
-            (Some(password), None) => Some(password),
-            (None, Some(password)) => Some(SecretString::new(password)),
-            (Some(_), Some(_)) => {
-                return Err(ConfigError::Invalid {
-                    name: "database_migration_url",
-                    reason: "a password is set in the URL and in the environment".to_owned(),
-                });
-            }
-            (None, None) => None,
-        };
-        Ok(Self { url, password })
-    }
-}
-
-/// Removes the password from a URL and returns the URL and the password.
-///
-/// The control plane keeps the password out of `Debug` output. The function returns the URL
-/// without a change if the URL holds no password.
-fn split_url_password(url: &str) -> (String, Option<String>) {
-    let Some(scheme_end) = url.find("://") else {
-        return (url.to_owned(), None);
-    };
-    let authority_start = scheme_end + 3;
-    let rest = &url[authority_start..];
-    let Some(at) = rest.find('@') else {
-        return (url.to_owned(), None);
-    };
-    let userinfo = &rest[..at];
-    let Some(colon) = userinfo.find(':') else {
-        return (url.to_owned(), None);
-    };
-    let user = &userinfo[..colon];
-    let password = &userinfo[colon + 1..];
-    if password.is_empty() {
-        return (url.to_owned(), None);
-    }
-    let without_password = format!("{}{user}{}", &url[..authority_start], &rest[at..]);
-    (without_password, Some(password.to_owned()))
 }
 
 #[cfg(test)]

@@ -12,31 +12,26 @@
 //! for the result. A directory page that a finished job listed lately comes from the stored copy
 //! and starts no job (AC-RS-02). A repository of another tenant gives HTTP 404 (AC-TN-01).
 
+mod input;
+mod view;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use restichub_db::agents as agents_repo;
 use restichub_db::audit::{AuditAction, diff};
-use restichub_db::jobs::{self as job_repo, Job, NewJob};
+use restichub_db::jobs::{self as job_repo, NewJob};
 use restichub_db::queue as queue_repo;
 use restichub_db::repositories as repo;
-use restichub_db::restore::{
-    self as restore_repo, JobRequest, LsRequest, OverwriteMode, RestoreRequest, SnapshotsRequest,
-};
+use restichub_db::restore::{self as restore_repo, JobRequest, LsRequest, SnapshotsRequest};
 use restichub_db::{AgentId, JobId, JobKind, RepositoryId};
 use restichub_proto::AgentCapability;
 use restichub_proto::restore_path::{PathFlavor, components, is_within};
-use restichub_proto::validate::{MAX_LS_LIMIT, has_forbidden, is_absolute_path};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
-use utoipa::{IntoParams, ToSchema};
+use utoipa::IntoParams;
 
 use crate::api_path::ApiPath;
-use crate::browse::{
-    BrowseState, NodeItem, SnapshotItem, StoredPage, StoredSnapshots, error_code_of, state_of,
-};
 use crate::context::{Operation, RequestContext};
 use crate::error::{ApiError, map_write_error};
 use crate::jobs::{JobView, ensure_agent_active, resolve_agent};
@@ -44,7 +39,12 @@ use crate::json::ApiJson;
 use crate::list_query::ApiQuery;
 use crate::state::AppState;
 use crate::validation::Reason;
-use crate::values::{format_time, parse_id, parse_optional_id, parse_time};
+use crate::values::{parse_id, parse_optional_id, parse_time};
+
+pub use input::{LsQueryRequest, RestoreBody, SnapshotsQuery};
+use input::{checked_list, checked_ls, checked_restore};
+pub use view::{LsView, SnapshotsView};
+use view::{ls_view, snapshots_view};
 
 /// How long a browse job waits in the queue before it expires. A person waits for it.
 const BROWSE_LIFETIME: time::Duration = time::Duration::minutes(2);
@@ -62,30 +62,6 @@ const PAGE_CACHE: time::Duration = time::Duration::minutes(10);
 /// The nodes of a page when the request names no limit (AC-RS-02).
 const DEFAULT_PAGE: u64 = 1_000;
 
-const MAX_FILTER_ITEMS: usize = 32;
-const MAX_FILTER_CHARS: usize = 1_024;
-const MAX_PATTERNS: usize = 256;
-const MAX_PATH_CHARS: usize = 4_096;
-const MAX_OFFSET: u64 = 100_000_000;
-
-/// Filters of a `snapshots` job. restic applies each of them.
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SnapshotsQuery {
-    /// The agent that reads the repository. An absent value uses the maintenance agent.
-    #[serde(default)]
-    pub agent_id: Option<String>,
-    /// Names of the machines whose snapshots stay in the list. Empty keeps all.
-    #[serde(default)]
-    pub hosts: Vec<String>,
-    /// Labels that every kept snapshot carries. Empty keeps all.
-    #[serde(default)]
-    pub tags: Vec<String>,
-    /// Directories that a kept snapshot must have backed up. Empty keeps all.
-    #[serde(default)]
-    pub paths: Vec<String>,
-}
-
 /// Query of a snapshot list read.
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -101,51 +77,6 @@ pub struct SnapshotsParams {
     pub to: Option<String>,
 }
 
-/// Result of a snapshot list request, with the state of its job.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct SnapshotsView {
-    pub state: BrowseState,
-    /// Null when the state is `empty`.
-    pub job_id: Option<String>,
-    /// The agent that read the repository. Null when the state is `empty`.
-    pub agent_id: Option<String>,
-    /// Null unless the state is `done`.
-    #[schema(format = DateTime)]
-    pub fetched_at: Option<String>,
-    /// How old the list is, in whole seconds. Null unless the state is `done`.
-    pub age_seconds: Option<i64>,
-    /// True when the agent dropped the oldest snapshots to fit a result.
-    pub truncated: bool,
-    /// The filters that the job applied. Empty lists mean no filter.
-    pub hosts: Vec<String>,
-    pub tags: Vec<String>,
-    pub paths: Vec<String>,
-    /// A stable code that the user interface translates. Set when the state is `failed`.
-    pub error_code: Option<String>,
-    pub snapshots: Vec<SnapshotItem>,
-}
-
-/// Window of a tree page: one directory, one offset and one limit.
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LsQueryRequest {
-    /// The agent that reads the repository. An absent value uses the maintenance agent.
-    #[serde(default)]
-    pub agent_id: Option<String>,
-    /// The identifier of one snapshot: 8 to 64 lower-case hexadecimal characters. `latest` moves
-    /// between two reads, so the call refuses it.
-    pub snapshot_id: String,
-    /// The directory in the snapshot. Empty or `/` means the root.
-    #[serde(default)]
-    pub path: String,
-    /// The number of entries to skip. Entries are sorted by name as restic prints them.
-    #[serde(default)]
-    pub offset: u64,
-    /// The most entries in the page, up to 5000. Zero means 1000.
-    #[serde(default)]
-    pub limit: u64,
-}
-
 /// Query of a tree page read.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -153,180 +84,6 @@ pub struct LsQueryRequest {
 pub struct LsParams {
     /// Identifier that the POST of the page returned. The call needs it.
     pub job: Option<String>,
-}
-
-/// Result of a tree page request, with the state of its job.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct LsView {
-    pub state: BrowseState,
-    pub job_id: String,
-    pub snapshot_id: String,
-    /// The directory. Empty for the root.
-    pub path: String,
-    pub offset: u64,
-    pub limit: u64,
-    /// Null unless the state is `done`.
-    #[schema(format = DateTime)]
-    pub fetched_at: Option<String>,
-    /// True when a stored page answered the request and no job ran.
-    pub cached: bool,
-    /// True when the directory has no entry after this page.
-    pub last: bool,
-    /// Start of the page that follows, to send as `offset` of the next request. Null on the last page.
-    pub next_offset: Option<u64>,
-    /// A stable code that the user interface translates. Set when the state is `failed`.
-    pub error_code: Option<String>,
-    pub nodes: Vec<NodeItem>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RestoreBody {
-    /// The agent that writes the files. An absent value uses the maintenance agent. A repository
-    /// with a local path needs its maintenance agent, because the data stays on that host.
-    #[serde(default)]
-    pub agent_id: Option<String>,
-    /// The identifier of one snapshot: 8 to 64 lower-case hexadecimal characters. `latest` moves
-    /// between two reads, so the call refuses it.
-    pub snapshot_id: String,
-    /// Restore only the paths that match. Empty means the whole snapshot. restic accepts either
-    /// this list or `excludes`, not both.
-    #[serde(default)]
-    pub includes: Vec<String>,
-    /// Skip the paths that match. Not allowed together with `includes`.
-    #[serde(default)]
-    pub excludes: Vec<String>,
-    /// An absolute directory on the agent that writes the files. It must lie inside one of the
-    /// roots that the agent reports in its `restore_roots`, and the agent refuses its own files.
-    pub target: String,
-    /// What to do with a file that exists in the target.
-    pub overwrite: OverwriteMode,
-    /// Check the restore and write no file. The summary still counts the files.
-    #[serde(default)]
-    pub dry_run: bool,
-    /// Read the restored files again and compare them with the snapshot. restic refuses it with
-    /// `dry_run`.
-    #[serde(default)]
-    pub verify: bool,
-}
-
-/// Validates the values of one filter of a snapshot request. A tag follows the step validation.
-fn checked_list(
-    field: &'static str,
-    values: &[String],
-    tags: bool,
-) -> Result<Vec<String>, ApiError> {
-    if values.len() > MAX_FILTER_ITEMS {
-        return Err(ApiError::invalid_field(field, Reason::TooLong));
-    }
-    for value in values {
-        if value.chars().count() > MAX_FILTER_CHARS {
-            return Err(ApiError::invalid_field(field, Reason::TooLong));
-        }
-        let bad_tag = tags && (value.is_empty() || value.contains(',') || value.trim() != value);
-        if has_forbidden(value) || bad_tag {
-            return Err(ApiError::invalid_field(field, Reason::InvalidFormat));
-        }
-    }
-    Ok(values.to_vec())
-}
-
-fn checked_snapshot(value: &str) -> Result<String, ApiError> {
-    let valid = matches!(value.len(), 8..=64)
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-    if valid {
-        Ok(value.to_owned())
-    } else {
-        Err(ApiError::invalid_field(
-            "snapshot_id",
-            Reason::InvalidFormat,
-        ))
-    }
-}
-
-fn checked_patterns(field: &'static str, values: &[String]) -> Result<Vec<String>, ApiError> {
-    if values.len() > MAX_PATTERNS {
-        return Err(ApiError::invalid_field(field, Reason::TooLong));
-    }
-    for value in values {
-        if value.is_empty() {
-            return Err(ApiError::invalid_field(field, Reason::Empty));
-        }
-        if value.chars().count() > MAX_PATH_CHARS {
-            return Err(ApiError::invalid_field(field, Reason::TooLong));
-        }
-        if has_forbidden(value) {
-            return Err(ApiError::invalid_field(field, Reason::InvalidCharacter));
-        }
-    }
-    Ok(values.to_vec())
-}
-
-fn checked_ls(body: &LsQueryRequest) -> Result<LsRequest, ApiError> {
-    let snapshot_id = checked_snapshot(&body.snapshot_id)?;
-    let path = body.path.trim();
-    if path.chars().count() > MAX_PATH_CHARS {
-        return Err(ApiError::invalid_field("path", Reason::TooLong));
-    }
-    if has_forbidden(path) {
-        return Err(ApiError::invalid_field("path", Reason::InvalidCharacter));
-    }
-    if body.limit > MAX_LS_LIMIT {
-        return Err(ApiError::invalid_field("limit", Reason::TooLong));
-    }
-    if body.offset > MAX_OFFSET {
-        return Err(ApiError::invalid_field("offset", Reason::TooLong));
-    }
-    Ok(LsRequest {
-        snapshot_id,
-        // The root is the empty path in the request and in the stored copy.
-        path: if path == "/" {
-            String::new()
-        } else {
-            path.to_owned()
-        },
-        offset: body.offset,
-        limit: if body.limit == 0 {
-            DEFAULT_PAGE
-        } else {
-            body.limit
-        },
-    })
-}
-
-fn checked_restore(body: &RestoreBody) -> Result<RestoreRequest, ApiError> {
-    let snapshot_id = checked_snapshot(&body.snapshot_id)?;
-    let target = body.target.trim();
-    if target.is_empty() {
-        return Err(ApiError::invalid_field("target", Reason::Empty));
-    }
-    if target.chars().count() > MAX_PATH_CHARS {
-        return Err(ApiError::invalid_field("target", Reason::TooLong));
-    }
-    if has_forbidden(target) || !is_absolute_path(target) {
-        return Err(ApiError::invalid_field("target", Reason::InvalidFormat));
-    }
-    let includes = checked_patterns("includes", &body.includes)?;
-    let excludes = checked_patterns("excludes", &body.excludes)?;
-    // restic refuses both lists in one restore.
-    if !includes.is_empty() && !excludes.is_empty() {
-        return Err(ApiError::invalid_field("excludes", Reason::InvalidBody));
-    }
-    // restic stops with "--dry-run and --verify are mutually exclusive".
-    if body.dry_run && body.verify {
-        return Err(ApiError::invalid_field("verify", Reason::InvalidBody));
-    }
-    Ok(RestoreRequest {
-        snapshot_id,
-        includes,
-        excludes,
-        target: target.to_owned(),
-        overwrite: body.overwrite,
-        dry_run: body.dry_run,
-        verify: body.verify,
-    })
 }
 
 /// Creates a queued job with its request for the repository, after the checks of the agent.
@@ -522,106 +279,6 @@ fn require_ready_agent(state: &AppState, agent: AgentId, kind: JobKind) -> Resul
         return Err(ApiError::agent_capability_missing());
     }
     Ok(())
-}
-
-fn within(item: &SnapshotItem, from: Option<OffsetDateTime>, to: Option<OffsetDateTime>) -> bool {
-    if from.is_none() && to.is_none() {
-        return true;
-    }
-    let Some(time) = item
-        .time
-        .as_deref()
-        .and_then(|text| OffsetDateTime::parse(text, &Rfc3339).ok())
-    else {
-        return false;
-    };
-    from.is_none_or(|from| time >= from) && to.is_none_or(|to| time <= to)
-}
-
-fn snapshots_view(
-    job: Option<&Job>,
-    request: Option<&SnapshotsRequest>,
-    listing: Option<&restore_repo::Listing>,
-    window: (Option<OffsetDateTime>, Option<OffsetDateTime>),
-    now: OffsetDateTime,
-) -> Result<SnapshotsView, ApiError> {
-    let stored = listing
-        .map(|listing| serde_json::from_value::<StoredSnapshots>(listing.payload.clone()))
-        .transpose()
-        .map_err(|error| ApiError::internal(format!("the stored list is not valid: {error}")))?;
-    let state = match (job, &stored) {
-        (Some(job), _) => state_of(job, stored.is_some()),
-        (None, Some(_)) => BrowseState::Done,
-        (None, None) => BrowseState::Empty,
-    };
-    let done = state == BrowseState::Done;
-    let (truncated, snapshots) = stored.map_or((false, Vec::new()), |stored| {
-        let kept = stored
-            .snapshots
-            .into_iter()
-            .filter(|item| within(item, window.0, window.1))
-            .collect();
-        (stored.truncated, kept)
-    });
-    let filters = request.cloned().unwrap_or_default();
-    Ok(SnapshotsView {
-        state,
-        job_id: listing
-            .map(|listing| listing.job_id.to_string())
-            .or_else(|| job.map(|job| job.id.to_string())),
-        agent_id: job.map(|job| job.agent_id.to_string()),
-        fetched_at: listing.filter(|_| done).map(|l| format_time(l.created_at)),
-        age_seconds: listing
-            .filter(|_| done)
-            .map(|l| (now - l.created_at).whole_seconds().max(0)),
-        truncated,
-        hosts: filters.hosts,
-        tags: filters.tags,
-        paths: filters.paths,
-        error_code: job
-            .filter(|_| state == BrowseState::Failed)
-            .and_then(error_code_of),
-        snapshots,
-    })
-}
-
-fn ls_view(
-    job: Option<&Job>,
-    request: &LsRequest,
-    listing: Option<&restore_repo::Listing>,
-    cached: bool,
-) -> Result<LsView, ApiError> {
-    let stored = listing
-        .map(|listing| serde_json::from_value::<StoredPage>(listing.payload.clone()))
-        .transpose()
-        .map_err(|error| ApiError::internal(format!("the stored page is not valid: {error}")))?;
-    let state = match (job, &stored) {
-        (Some(job), _) => state_of(job, stored.is_some()),
-        (None, Some(_)) => BrowseState::Done,
-        (None, None) => BrowseState::Pending,
-    };
-    let (last, nodes) = stored.map_or((false, Vec::new()), |stored| (stored.last, stored.nodes));
-    let next_offset = (!last && state == BrowseState::Done)
-        .then(|| request.offset + u64::try_from(nodes.len()).unwrap_or(0));
-    Ok(LsView {
-        state,
-        job_id: listing
-            .map(|listing| listing.job_id.to_string())
-            .or_else(|| job.map(|job| job.id.to_string()))
-            .unwrap_or_default(),
-        snapshot_id: request.snapshot_id.clone(),
-        path: request.path.clone(),
-        offset: request.offset,
-        limit: request.limit,
-        fetched_at: listing.map(|listing| format_time(listing.created_at)),
-        cached,
-        last,
-        next_offset,
-        error_code: job
-            .filter(|_| state == BrowseState::Failed)
-            .and_then(error_code_of),
-        nodes,
-    })
 }
 
 /// Starts a job that lists the snapshots of a repository (FR-RS-01).
@@ -918,102 +575,4 @@ pub async fn start_restore(
         return Err(ApiError::internal("a restore has no cache"));
     };
     Ok((StatusCode::ACCEPTED, Json(JobView::from(&*detail))))
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::expect_used)]
-
-    use super::*;
-
-    fn restore(target: &str) -> RestoreBody {
-        RestoreBody {
-            agent_id: None,
-            snapshot_id: "0123abcd".to_owned(),
-            includes: Vec::new(),
-            excludes: Vec::new(),
-            target: target.to_owned(),
-            overwrite: OverwriteMode::Never,
-            dry_run: false,
-            verify: false,
-        }
-    }
-
-    #[test]
-    fn fr_rs_04_a_restore_target_is_an_absolute_path() {
-        assert!(checked_restore(&restore("/srv/restore")).is_ok());
-        assert!(checked_restore(&restore("C:\\Restore")).is_ok());
-        for bad in ["", "restore", "../etc", "-x", "/srv/\nrestore"] {
-            assert!(checked_restore(&restore(bad)).is_err(), "{bad:?}");
-        }
-        let mut both = restore("/srv/restore");
-        both.includes = vec!["/srv".to_owned()];
-        both.excludes = vec!["*.log".to_owned()];
-        assert!(checked_restore(&both).is_err(), "restic refuses both lists");
-        let mut both_modes = restore("/srv/restore");
-        both_modes.dry_run = true;
-        both_modes.verify = true;
-        assert!(
-            checked_restore(&both_modes).is_err(),
-            "restic refuses a dry run with verify"
-        );
-    }
-
-    #[test]
-    fn fr_pr_10_a_snapshot_identifier_is_hexadecimal_and_never_latest() {
-        for good in ["0123abcd", &"a".repeat(64)] {
-            assert!(checked_snapshot(good).is_ok(), "{good}");
-        }
-        for bad in [
-            "",
-            "latest",
-            "0123abcd:/etc",
-            "--dry-run",
-            "ABCDEF12",
-            "0123abc",
-            &"a".repeat(65),
-            "latest ",
-        ] {
-            assert!(checked_snapshot(bad).is_err(), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn ac_rs_02_a_page_names_a_bounded_window() {
-        let body = |offset, limit| LsQueryRequest {
-            agent_id: None,
-            snapshot_id: "0123abcd".to_owned(),
-            path: "/".to_owned(),
-            offset,
-            limit,
-        };
-        let request = checked_ls(&body(0, 0)).expect("a default page");
-        assert_eq!(request.limit, DEFAULT_PAGE);
-        assert_eq!(request.path, "", "the root is the empty path");
-        assert!(checked_ls(&body(0, MAX_LS_LIMIT + 1)).is_err());
-        assert!(checked_ls(&body(MAX_OFFSET + 1, 10)).is_err());
-    }
-
-    #[test]
-    fn ac_rs_01_a_date_window_keeps_the_snapshots_inside_it() {
-        let item = |time: Option<&str>| SnapshotItem {
-            id: "a".repeat(64),
-            short_id: "aaaaaaaa".to_owned(),
-            time: time.map(str::to_owned),
-            hostname: String::new(),
-            username: String::new(),
-            tags: Vec::new(),
-            paths: Vec::new(),
-            program_version: String::new(),
-            total_files: None,
-            total_bytes: None,
-        };
-        let from = parse_time("from", Some("2026-01-02T00:00:00Z")).expect("the time parses");
-        let to = parse_time("to", Some("2026-01-03T00:00:00Z")).expect("the time parses");
-        assert!(within(&item(Some("2026-01-02T12:00:00Z")), from, to));
-        assert!(!within(&item(Some("2026-01-01T12:00:00Z")), from, to));
-        assert!(!within(&item(Some("2026-01-04T12:00:00Z")), from, to));
-        assert!(!within(&item(None), from, to));
-        assert!(within(&item(None), None, None));
-    }
 }

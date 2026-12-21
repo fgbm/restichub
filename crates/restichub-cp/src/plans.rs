@@ -12,31 +12,36 @@
 //! The schedule belongs to the plan (FR-SC-01). The endpoint `GET /api/v1/plans/{id}/next-runs`
 //! returns the next fire times in UTC, for the user interface preview in the plan time zone.
 
+mod input;
+mod view;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use restichub_db::agents::{self as agents_repo};
 use restichub_db::audit::{AuditAction, diff};
-use restichub_db::plans::{self as repo, Plan, PlanCursor, PlanPage};
-use restichub_db::profiles::{self as profiles_repo};
-use restichub_db::{AgentId, AgentStatus, MissedRunPolicy, PlanId, ProfileId, RepositoryId};
+use restichub_db::plans::{self as repo, PlanCursor, PlanPage};
+use restichub_db::{MissedRunPolicy, PlanId};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
-use time::Duration;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::alerts::rpo::{self, RpoState};
 use crate::api_path::ApiPath;
 use crate::context::{Operation, RequestContext};
 use crate::error::{ApiError, map_write_error};
 use crate::json::ApiJson;
 use crate::list_query::{ApiQuery, encode_cursor, parse_cursor};
 use crate::parameters::{self, ParameterValueDef, PlanParameterValueView};
-use crate::schedule::{Schedule, ScheduleError};
-use crate::schedule_failure::ScheduleFailureView;
+use crate::schedule::Schedule;
 use crate::state::AppState;
 use crate::validation::Reason;
 use crate::values::{format_time, parse_id};
+
+use input::{
+    PlanPayload, check_references, profile_field, schedule_error_to_api, validate_input,
+    validate_rpo,
+};
+pub(crate) use input::{next_run_at, parse_schedule};
+pub use view::{PlanRpoState, PlanView};
+use view::{plan_value, stored_value, views, views_of};
 
 /// The largest number of fire times that the preview returns (FR-SC-01).
 const MAX_PREVIEW_RUNS: usize = 20;
@@ -119,110 +124,6 @@ pub struct UpdatePlanRequest {
 
 fn default_enabled() -> bool {
     true
-}
-
-/// One plan with its display values.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct PlanView {
-    pub id: String,
-    pub name: String,
-    pub profile_id: String,
-    pub profile_name: String,
-    pub repository_id: String,
-    pub agent_id: String,
-    pub agent_hostname: String,
-    pub cron: String,
-    pub time_zone: String,
-    pub missed_run_policy: MissedRunPolicy,
-    pub enabled: bool,
-    /// The stored recovery point objective in seconds. Null means the default of the schedule.
-    pub rpo_seconds: Option<i32>,
-    /// The objective that the control plane applies, in seconds.
-    pub effective_rpo_seconds: i64,
-    /// In UTC. Null when the plan is disabled.
-    #[schema(format = DateTime)]
-    pub next_run_at: Option<String>,
-    /// Holds the last fire time that the scheduler processed, in UTC.
-    #[schema(format = DateTime)]
-    pub last_fire_time: Option<String>,
-    /// The finish time of the last succeeded backup. Null when the plan never succeeded.
-    #[schema(format = DateTime)]
-    pub last_success_at: Option<String>,
-    /// The state of the dashboard. `unknown` when the host of the plan is revoked.
-    pub rpo_state: PlanRpoState,
-    /// Set while the scheduler cannot run the plan. Null for a healthy plan.
-    pub schedule_failure: Option<ScheduleFailureView>,
-    /// The values that the plan sets instead of the values of the host. For a Viewer, a text value
-    /// is empty with the flag `hidden`.
-    pub parameter_values: Vec<PlanParameterValueView>,
-    #[schema(format = DateTime)]
-    pub created_at: String,
-    #[schema(format = DateTime)]
-    pub updated_at: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PlanRpoState {
-    Ok,
-    AtRisk,
-    Violated,
-    Unknown,
-}
-
-impl From<RpoState> for PlanRpoState {
-    fn from(state: RpoState) -> Self {
-        match state {
-            RpoState::Ok => Self::Ok,
-            RpoState::AtRisk => Self::AtRisk,
-            RpoState::Violated => Self::Violated,
-        }
-    }
-}
-
-impl PlanView {
-    /// `now` comes from the clock of the control plane, so the RPO state agrees with the dashboard.
-    /// `parameter_values` are the overrides of the plan, which the caller reads with the row.
-    fn of(
-        plan: &Plan,
-        parameter_values: Vec<PlanParameterValueView>,
-        now: time::OffsetDateTime,
-    ) -> Self {
-        let rpo = rpo::effective_rpo(&plan.cron, &plan.time_zone, plan.rpo_seconds, now);
-        // The dashboard leaves out a plan whose host cannot run a backup any more.
-        let rpo_state = if plan.agent_status == AgentStatus::Active {
-            let age = (now - plan.last_success_at.unwrap_or(plan.created_at)).max(Duration::ZERO);
-            PlanRpoState::from(rpo::with_schedule_failure(
-                rpo::state_of(age, rpo),
-                plan.schedule_failure.is_some(),
-            ))
-        } else {
-            PlanRpoState::Unknown
-        };
-        Self {
-            id: plan.id.to_string(),
-            name: plan.name.clone(),
-            profile_id: plan.profile_id.to_string(),
-            profile_name: plan.profile_name.clone(),
-            repository_id: plan.repository_id.to_string(),
-            agent_id: plan.agent_id.to_string(),
-            agent_hostname: plan.agent_hostname.clone(),
-            cron: plan.cron.clone(),
-            time_zone: plan.time_zone.clone(),
-            missed_run_policy: plan.missed_run_policy,
-            enabled: plan.enabled,
-            rpo_seconds: plan.rpo_seconds,
-            effective_rpo_seconds: rpo.whole_seconds(),
-            next_run_at: plan.next_run_at.map(format_time),
-            last_fire_time: plan.last_fire_time.map(format_time),
-            last_success_at: plan.last_success_at.map(format_time),
-            rpo_state,
-            schedule_failure: plan.schedule_failure.as_ref().map(ScheduleFailureView::of),
-            parameter_values,
-            created_at: format_time(plan.created_at),
-            updated_at: format_time(plan.updated_at),
-        }
-    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -342,28 +243,6 @@ pub async fn get_plan(
         overrides,
         state.auth().clock.now(),
     )))
-}
-
-/// The stored overrides of a set of plans, in the order of the plan and of the name.
-async fn views(
-    tx: &mut restichub_db::TenantTx<'_>,
-    plans: &[Plan],
-) -> Result<Vec<restichub_db::parameters::PlanValue>, ApiError> {
-    let ids: Vec<PlanId> = plans.iter().map(|plan| plan.id).collect();
-    Ok(restichub_db::parameters::values_of_plans(tx, &ids).await?)
-}
-
-/// The overrides of one plan as the reader sees them.
-fn views_of(
-    values: &[restichub_db::parameters::PlanValue],
-    plan_id: PlanId,
-    may_read_text: bool,
-) -> Vec<PlanParameterValueView> {
-    values
-        .iter()
-        .filter(|stored| stored.plan_id == plan_id)
-        .map(|stored| PlanParameterValueView::of(stored, may_read_text))
-        .collect()
 }
 
 /// Creates a plan and validates its schedule (FR-SC-01, FR-PF-05).
@@ -774,219 +653,4 @@ pub async fn preview_schedule(
         time_zone,
         runs: runs.into_iter().map(format_time).collect(),
     }))
-}
-
-/// The validated fields of a plan create or update.
-struct PlanInput {
-    name: String,
-    profile_id: ProfileId,
-    agent_id: AgentId,
-    repository_id: RepositoryId,
-    cron: String,
-    time_zone: String,
-    missed_run_policy: MissedRunPolicy,
-    enabled: bool,
-    rpo_seconds: Option<i32>,
-    /// What this plan sets instead of the values on the host (FR-PF-10).
-    parameter_values: Vec<restichub_db::parameters::ParameterValue>,
-}
-
-/// The smallest and the largest recovery point objective, in seconds (ADR-0036).
-const MIN_RPO_SECONDS: i32 = 900;
-const MAX_RPO_SECONDS: i32 = 34_560_000;
-
-fn validate_rpo(value: Option<i32>) -> Result<Option<i32>, ApiError> {
-    match value {
-        Some(seconds) if seconds < MIN_RPO_SECONDS => {
-            Err(ApiError::invalid_field("rpo_seconds", Reason::TooShort))
-        }
-        Some(seconds) if seconds > MAX_RPO_SECONDS => {
-            Err(ApiError::invalid_field("rpo_seconds", Reason::TooLong))
-        }
-        other => Ok(other),
-    }
-}
-
-/// The request fields that a plan create and a plan update share.
-struct PlanPayload<'a> {
-    name: Option<String>,
-    profile_id: &'a str,
-    agent_id: &'a str,
-    repository_id: &'a str,
-    cron: &'a str,
-    time_zone: &'a str,
-    missed_run_policy: MissedRunPolicy,
-    enabled: bool,
-}
-
-fn validate_input(payload: PlanPayload<'_>) -> Result<PlanInput, ApiError> {
-    let name = crate::validation::validate_record_name("name", &payload.name.unwrap_or_default())?;
-    let profile_id = parse_id("profile_id", payload.profile_id)?;
-    let agent_id = parse_id("agent_id", payload.agent_id)?;
-    // The plan always names its repository, so a request without one is refused here (ADR-0047).
-    if payload.repository_id.trim().is_empty() {
-        return Err(ApiError::invalid_field("repository_id", Reason::Empty));
-    }
-    let repository_id = parse_id("repository_id", payload.repository_id)?;
-    let cron = payload.cron.trim().to_owned();
-    let time_zone = payload.time_zone.trim().to_owned();
-    // A schedule that the cron parser refuses names the fields here, so the handler and the preview
-    // agree on the reason.
-    Schedule::parse(&cron, &time_zone)
-        .map_err(|error| schedule_error_to_api(profile_field(error), error))?;
-    Ok(PlanInput {
-        name,
-        profile_id,
-        agent_id,
-        repository_id,
-        cron,
-        time_zone,
-        missed_run_policy: payload.missed_run_policy,
-        enabled: payload.enabled,
-        rpo_seconds: None,
-        parameter_values: Vec::new(),
-    })
-}
-
-/// Names the invalid field of a schedule error at save time.
-fn profile_field(error: ScheduleError) -> &'static str {
-    match error {
-        ScheduleError::Cron => "cron",
-        ScheduleError::TimeZone => "time_zone",
-        ScheduleError::Search => "cron",
-    }
-}
-
-pub(crate) fn parse_schedule(cron: &str, time_zone: &str) -> Result<Schedule, ApiError> {
-    Schedule::parse(cron, time_zone)
-        .map_err(|error| schedule_error_to_api(profile_field(error), error))
-}
-
-fn schedule_error_to_api(field: &'static str, error: ScheduleError) -> ApiError {
-    match error {
-        ScheduleError::Cron => ApiError::invalid_field(field, Reason::InvalidFormat),
-        ScheduleError::TimeZone => ApiError::invalid_field(field, Reason::Unknown),
-        // A cron expression that names no instant, such as `0 0 31 2 *`, fails the search for the
-        // first fire time. The save-time check refuses it with the cron field (FR-SC-01).
-        ScheduleError::Search => ApiError::invalid_field(field, Reason::InvalidFormat),
-    }
-}
-
-/// The next fire time for an enabled plan. A disabled plan holds none.
-pub(crate) fn next_run_at(
-    schedule: &Schedule,
-    enabled: bool,
-    now: time::OffsetDateTime,
-) -> Result<Option<time::OffsetDateTime>, ApiError> {
-    if !enabled {
-        return Ok(None);
-    }
-    schedule
-        .next_after(now)
-        .map(Some)
-        .map_err(|error| schedule_error_to_api("cron", error))
-}
-
-/// Refuses a profile, an agent or a repository that is not in the tenant, an agent that is revoked
-/// (FR-TN-01, FR-ID-04), and an agent other than the host of a local repository (ADR-0046).
-///
-/// The function also keeps the plan complete (FR-PF-11): every submitted value must name a declared
-/// parameter with the declared kind, a secret value must name a secret of the purpose `hook_secret`,
-/// and each required parameter must have a value from the plan, the host or the default.
-async fn check_references(
-    tx: &mut restichub_db::TenantTx<'_>,
-    plan: Option<restichub_db::PlanId>,
-    profile_id: ProfileId,
-    agent_id: AgentId,
-    repository_id: RepositoryId,
-    plan_values: &[restichub_db::parameters::ParameterValue],
-    now: time::OffsetDateTime,
-) -> Result<(), ApiError> {
-    // The advisory lock of the parameter writes is already held, so the profile and the host do not
-    // change under this check (FR-PF-11).
-    let profile = match profiles_repo::get(tx, profile_id).await? {
-        Some(profile) => profile,
-        None => return Err(ApiError::invalid_field("profile_id", Reason::Unknown)),
-    };
-    let Some(agent) = agents_repo::get(tx, agent_id).await? else {
-        return Err(ApiError::invalid_field("agent_id", Reason::Unknown));
-    };
-    if agent.status != AgentStatus::Active {
-        return Err(ApiError::invalid_field("agent_id", Reason::Unknown));
-    }
-    let Some(repository) = restichub_db::repositories::get_for_update(tx, repository_id).await?
-    else {
-        return Err(ApiError::invalid_field("repository_id", Reason::Unknown));
-    };
-    // A local repository lives on the disk of its repository host, so a plan of it runs there only.
-    // The update lock on the repository row is not part of the parameter invariant: the repository
-    // write takes it first, so its host cannot change between this check and the write (ADR-0046).
-    crate::jobs::ensure_repository_host(&repository, agent_id)?;
-    let definitions = parameters::from_row(&profile.parameters)?;
-    // A name cannot have two kinds on one host, because the host holds one value for each name
-    // (ADR-0047).
-    crate::parameters::check_kinds_of_host(
-        tx,
-        agent_id,
-        profile_id,
-        plan,
-        "parameter_values",
-        &definitions,
-    )
-    .await?;
-    crate::parameters::check_declared_values(&definitions, plan_values, "parameter_values")?;
-    crate::parameters::check_secret_values(tx, plan_values, "parameter_values").await?;
-    let host_values = restichub_db::parameters::agent_values(tx, agent_id).await?;
-    // The value check runs before the compile, so the refusal names every parameter that a source
-    // misses (FR-PF-11, AC-PF-06).
-    let missing = parameters::missing_required(&definitions, plan_values, &host_values);
-    if !missing.is_empty() {
-        return Err(ApiError::parameters(
-            "parameter_values",
-            Reason::ParameterMissing,
-            missing,
-        ));
-    }
-    let resolved = parameters::resolve(&definitions, plan_values, &host_values);
-    // The stored profile must compile for the operating system of the agent (FR-PF-05). The compile
-    // refuses a missing path for that operating system and a parameter that has no value with a
-    // field error.
-    crate::profiles::compile_for_agent(&profile, repository_id, &agent, resolved, now)?;
-    Ok(())
-}
-
-fn plan_value(
-    input: &PlanInput,
-    previous: Option<&[restichub_db::parameters::ParameterValue]>,
-) -> serde_json::Value {
-    json!({
-        "parameter_values": parameters::audit_values(&input.parameter_values, previous),
-        "name": input.name,
-        "profile_id": input.profile_id.to_string(),
-        "agent_id": input.agent_id.to_string(),
-        "repository_id": input.repository_id.to_string(),
-        "cron": input.cron,
-        "time_zone": input.time_zone,
-        "missed_run_policy": input.missed_run_policy.as_str(),
-        "enabled": input.enabled,
-        "rpo_seconds": input.rpo_seconds,
-    })
-}
-
-fn stored_value(
-    plan: &Plan,
-    parameter_values: &[restichub_db::parameters::ParameterValue],
-) -> serde_json::Value {
-    json!({
-        "parameter_values": parameters::audit_values(parameter_values, None),
-        "name": plan.name,
-        "profile_id": plan.profile_id.to_string(),
-        "agent_id": plan.agent_id.to_string(),
-        "repository_id": plan.repository_id.to_string(),
-        "cron": plan.cron,
-        "time_zone": plan.time_zone,
-        "missed_run_policy": plan.missed_run_policy.as_str(),
-        "enabled": plan.enabled,
-        "rpo_seconds": plan.rpo_seconds,
-    })
 }
