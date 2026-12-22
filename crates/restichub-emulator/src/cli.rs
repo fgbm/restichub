@@ -450,9 +450,9 @@ fn decode_hex(hex: &str) -> anyhow::Result<[u8; 32]> {
         bail!("the job signing key must be 64 hex characters");
     }
     let mut bytes = [0u8; 32];
-    for (index, pair) in hex.as_bytes().chunks_exact(2).enumerate() {
-        let text = std::str::from_utf8(pair)?;
-        bytes[index] = u8::from_str_radix(text, 16)?;
+    let (pairs, _) = hex.as_bytes().as_chunks::<2>();
+    for (byte, pair) in bytes.iter_mut().zip(pairs) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair)?, 16)?;
     }
     Ok(bytes)
 }
