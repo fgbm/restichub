@@ -301,10 +301,9 @@ impl CancelHandle {
     }
 
     pub(super) fn cancel(&self) {
-        let _ = self
-            .cancels
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
-                Some(count.saturating_add(1))
+        self.cancels
+            .update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+                count.saturating_add(1)
             });
     }
 
