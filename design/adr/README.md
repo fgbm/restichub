@@ -65,3 +65,5 @@ To write a new record, copy [0000-template.md](0000-template.md) and use the nex
 | [0057](0057-control-plane-serves-the-agent-and-restic.md) | The control plane serves the agent and restic to the hosts | accepted, changes the section "Source" of ADR-0038 |
 | [0058](0058-a-live-old-record-is-no-duplicate.md) | A live old record is not a duplicate | accepted |
 | [0059](0059-agent-update-from-the-host-page.md) | An Admin starts an agent update from the host page | accepted, supersedes decision 10 of ADR-0057 |
+| [0060](0060-retention-of-the-job-history.md) | The job history has a retention period | accepted |
+| [0061](0061-retention-of-the-audit-log.md) | The audit log has monthly partitions and an optional retention period | accepted |
