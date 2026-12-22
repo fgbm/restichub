@@ -1,7 +1,7 @@
 # ADR-0060: The job history has a retention period
 
-- Status: proposed
-- Date: 2026-12-21
+- Status: accepted
+- Date: 2026-12-22
 - Requirements: FR-LG-02, FR-LG-03, FR-MN-02, FR-MN-05, FR-MN-07, AC-LG-01
 - Related: ADR-0010, ADR-0015, ADR-0036, ADR-0050
 

@@ -1,7 +1,7 @@
 # ADR-0061: The audit log has monthly partitions and an optional retention period
 
-- Status: proposed
-- Date: 2026-12-21
+- Status: accepted
+- Date: 2026-12-22
 - Requirements: FR-AU-01, FR-AU-02, FR-RP-05, AC-AU-01, AC-RP-03
 - Related: ADR-0006, ADR-0023, ADR-0060
 
