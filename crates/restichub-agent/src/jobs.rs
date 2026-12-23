@@ -350,6 +350,13 @@ impl Jobs {
         ids
     }
 
+    /// Unlike [`Self::held_job_ids`], this does not count a stored result: the agent sends it again
+    /// after a restart of the service (AC-AG-16).
+    #[must_use]
+    pub fn has_running_job(&self) -> bool {
+        !lock(&self.running).is_empty()
+    }
+
     /// Sets the grace period between the graceful stop and the forced kill (FR-AG-10).
     #[must_use]
     pub fn with_stop_grace(mut self, grace: Duration) -> Self {
@@ -1294,3 +1301,5 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod update_tests;

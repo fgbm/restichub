@@ -33,6 +33,27 @@ fn ac_ag_16_only_a_newer_release_can_replace_the_agent() {
 }
 
 #[test]
+fn ac_ag_16_a_request_that_changed_no_file_does_not_block_the_jobs() {
+    let dir = std::env::temp_dir().join(format!("restichub-update-drop-{}", std::process::id()));
+    fs::create_dir(&dir).expect("create test directory");
+    let (pending, previous) = (dir.join(PENDING), dir.join("previous.bin"));
+
+    fs::write(&pending, "request").expect("write the request");
+    fs::write(&previous, "image").expect("write the previous image");
+    drop_unstarted(&pending, &previous).expect("keep the request");
+    assert!(
+        pending.exists(),
+        "the next start must restore the previous agent"
+    );
+
+    fs::remove_file(&previous).expect("remove the previous image");
+    drop_unstarted(&pending, &previous).expect("drop the request");
+    assert!(!pending.exists(), "the agent must take jobs again");
+    drop_unstarted(&pending, &previous).expect("nothing to drop");
+    fs::remove_dir_all(dir).expect("remove test directory");
+}
+
+#[test]
 fn ac_ag_16_the_signed_request_has_one_address_and_one_use() {
     let key = SigningKey::from_bytes(&[7; 32]);
     let mut ring = KeyRing::new();

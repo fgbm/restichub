@@ -139,6 +139,37 @@ fn runs(path: &Path) -> usize {
         .count()
 }
 
+/// AC-AG-16: the agent refuses an update while a job runs, and the stored result does not count.
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_ag_16_only_a_running_job_makes_the_host_busy() {
+    let dir = config_dir("job-runs-busy");
+    let path = repository("job-runs-busy-repo");
+    common::script_exit_codes(&path, 0, 0);
+    common::script_sleep(&path, 1_500);
+
+    let jobs = common::program_jobs(&dir);
+    let (tx, mut rx) = mpsc::channel(32);
+    jobs.attach(&tx);
+    jobs.greeted(false);
+    assert!(!jobs.has_running_job());
+    let job = job(
+        "job-1",
+        vec![access("repo-1", &path)],
+        vec![test_access_step("repo-1")],
+    );
+    jobs.handle(signed(&job), &ring(), AGENT, TENANT).await;
+    assert!(jobs.has_running_job(), "the step sleeps for 1.5 s");
+
+    wait_result(&mut rx).await;
+    assert!(
+        !jobs.has_running_job(),
+        "the result comes after the job left the running jobs"
+    );
+    assert_eq!(jobs.held_job_ids(), ["job-1"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&path);
+}
+
 /// ADR-0020, FR-PR-06: a running job that the control plane delivers again is acknowledged, not
 /// started a second time.
 #[tokio::test(flavor = "multi_thread")]
