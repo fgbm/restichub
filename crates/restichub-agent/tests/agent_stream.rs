@@ -69,6 +69,18 @@ async fn wait_for_last_seen(
     false
 }
 
+/// Waits until the control plane stores the `AgentHello`. The open stream writes `last_seen_at`
+/// before the agent sends it.
+async fn wait_for_hello(db: &Database, tenant: TenantId, agent: Uuid) -> bool {
+    for _ in 0..200 {
+        if common::hello_stored(db, tenant, agent).await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
 /// Waits until the control plane retires an old signing key.
 async fn wait_for_retire(db: &Database) -> bool {
     for _ in 0..200 {
@@ -238,6 +250,10 @@ async fn ac_id_04_a_revoke_closes_the_stream_and_the_agent_is_refused() {
     assert!(
         wait_for_last_seen(fixture.db.database(), fixture.tenant, agent, old).await,
         "the stream must open and write last_seen_at"
+    );
+    assert!(
+        wait_for_hello(fixture.db.database(), fixture.tenant, agent).await,
+        "the agent must send its hello"
     );
 
     // Revoke the agent; the open stream closes at once (FR-ID-04).
