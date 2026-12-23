@@ -564,6 +564,19 @@ pub async fn last_seen(db: &Database, tenant: TenantId, agent: Uuid) -> Option<O
     row.and_then(|agent| agent.last_seen_at)
 }
 
+/// True after the control plane stored an `AgentHello` of the agent (FR-PR-09).
+pub async fn hello_stored(db: &Database, tenant: TenantId, agent: Uuid) -> bool {
+    let mut tx = db
+        .begin_tenant(tenant)
+        .await
+        .expect("cannot begin the transaction");
+    let row = restichub_db::agents::get(&mut tx, restichub_db::AgentId::from_uuid(agent))
+        .await
+        .expect("cannot read the agent");
+    tx.commit().await.expect("cannot commit the read");
+    row.is_some_and(|agent| agent.protocol_version_major.is_some())
+}
+
 /// Sets `last_seen_at` of an agent through the owner connection.
 pub async fn set_last_seen(
     db: &TestDatabase,
