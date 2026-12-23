@@ -35,7 +35,7 @@ ResticHub is a central control plane for [restic](https://restic.net) backups on
 
 ## Build
 
-You must have Rust 1.96 or later.
+You must have Rust 1.100 or later.
 
 ```sh
 cargo build --workspace

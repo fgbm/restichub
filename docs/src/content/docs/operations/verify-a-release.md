@@ -149,7 +149,7 @@ Use any CycloneDX tool, for example `grype sbom:<file>`, to match the components
 
 The Linux agent packages are reproducible. A build of the same commit with the same toolchain gives the same archive bytes. The workflow sets `SOURCE_DATE_EPOCH` to the commit time and maps the build paths with `--remap-path-prefix`. It writes each archive with sorted entries, a fixed owner and a fixed time. The SBOM files hold their generation time. The Windows package, the SBOM files and the images are not byte-reproducible, and the workflow does not check them. A reproducible Windows package and reproducible images are planned for the 1.0 release.
 
-To compare a package with the release, build the same commit on Ubuntu 24.04 (`x86_64`) with the `musl-tools` package, the Rust toolchain of the file `rust-toolchain.toml` (1.96) and `rustup`. The commands below build the `amd64` package. Set `VERSION` to the version of the release.
+To compare a package with the release, build the same commit on Ubuntu 24.04 (`x86_64`) with the `musl-tools` package, the Rust toolchain of the file `rust-toolchain.toml` (1.100.1) and `rustup`. The commands below build the `amd64` package. Set `VERSION` to the version of the release.
 
 ```sh
 VERSION=0.1.0
