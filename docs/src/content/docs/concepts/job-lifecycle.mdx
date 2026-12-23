@@ -59,6 +59,23 @@ Some operations need a repository for themselves. These are `init`, `check`, `fo
 
 Several backups can run on one repository at the same time. The repository limit sets the largest number.
 
+### Two backups of one plan
+
+The queue does not keep the backups of one plan apart. A backup can take longer than the interval of the schedule. The next backup of the plan can then start on the same host before the first one ends. A retry or "Run now" can have the same result.
+
+restic permits this. Each backup makes its own snapshot, and the repository stays correct. The two backups read the same files, so the load on the host is higher. The repository can hold some data two times until the next `prune`.
+
+A [server script](/restichub/guides/scripts/) of the profile can run two times at the same moment. This can damage a backup, also with the built-in templates:
+
+- A database dump goes to a fixed file. One run can damage the file of the other run, and the damaged dump goes into the snapshot.
+- A script pair stops a service and starts it again. The first job can start the service while the second backup still reads its files.
+
+To prevent this, do one of these steps:
+
+- Select an interval that is longer than the longest backup of the plan.
+- Use a lock in the script, so that the second run stops with an error.
+- Set `RESTICHUB_QUEUE_AGENT_LIMIT` to 1. Then each host runs one job at a time. The setting applies to all hosts.
+
 ## Limits
 
 The queue applies three limits:
