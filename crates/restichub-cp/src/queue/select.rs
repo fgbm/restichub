@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use restichub_db::jobs::Job;
 use restichub_db::queue::InFlight;
-use restichub_db::{AgentId, JobKind, JobStatus, RepositoryId};
+use restichub_db::{AgentId, JobKind, JobStatus, PlanId, RepositoryId};
 
 /// Caps on concurrent jobs in one tenant (FR-SC-08): per agent, per repository (the shared kinds
 /// only) and in total.
@@ -55,6 +55,13 @@ impl Barriers {
     }
 }
 
+/// The host and the plan of a backup. Two backups of one plan on one host would run the scripts of
+/// the profile at the same time, and one run can damage the dump of the other (AC-SC-13).
+fn backup_slot(kind: JobKind, agent: AgentId, plan: Option<PlanId>) -> Option<(AgentId, PlanId)> {
+    plan.filter(|_| kind == JobKind::Backup)
+        .map(|plan| (agent, plan))
+}
+
 /// Returns the jobs that may be sent now, in the order of the input.
 ///
 /// A job with the status `sent` is a redelivery after an expired lease. It already holds its slot,
@@ -77,6 +84,10 @@ pub fn select<'a>(waiting: &'a [Job], in_flight: &[InFlight], limits: &Limits) -
         }
     }
     let mut total = in_flight.len();
+    let mut busy_plans: HashSet<(AgentId, PlanId)> = in_flight
+        .iter()
+        .filter_map(|flight| backup_slot(flight.kind, flight.agent_id, flight.plan_id))
+        .collect();
 
     // A repository with an exclusive job that waits blocks every later job. A repository with a
     // skipped job holds back a later exclusive job, so the order of the queue holds.
@@ -87,6 +98,12 @@ pub fn select<'a>(waiting: &'a [Job], in_flight: &[InFlight], limits: &Limits) -
     for job in waiting {
         if job.status == JobStatus::Sent {
             selected.push(job);
+            continue;
+        }
+        let slot = backup_slot(job.kind, job.agent_id, job.plan_id);
+        // The job does not count as skipped: a plan can move to another repository, and its waiting
+        // backup must not hold back the maintenance there.
+        if slot.is_some_and(|slot| busy_plans.contains(&slot)) {
             continue;
         }
         let repository = job.repository_id;
@@ -138,6 +155,7 @@ pub fn select<'a>(waiting: &'a [Job], in_flight: &[InFlight], limits: &Limits) -
             *agent_count += 1;
         }
         total += 1;
+        busy_plans.extend(slot);
         if let Some(repository) = repository {
             let load = per_repository.entry(repository).or_default();
             if exclusive {
@@ -197,7 +215,22 @@ mod tests {
         InFlight {
             agent_id: agent,
             repository_id: Some(repository),
+            plan_id: None,
             kind,
+        }
+    }
+
+    fn backup(plan: PlanId, agent: AgentId, repository: RepositoryId) -> Job {
+        Job {
+            plan_id: Some(plan),
+            ..job(JobKind::Backup, agent, repository, JobStatus::Queued)
+        }
+    }
+
+    fn running_backup(plan: PlanId, agent: AgentId, repository: RepositoryId) -> InFlight {
+        InFlight {
+            plan_id: Some(plan),
+            ..running(JobKind::Backup, agent, repository)
         }
     }
 
@@ -377,5 +410,67 @@ mod tests {
         let flights = vec![running(JobKind::Backup, agent, repository)];
         let waiting = vec![job(JobKind::Backup, agent, repository, JobStatus::Sent)];
         assert_eq!(select(&waiting, &flights, &limits).len(), 1);
+    }
+
+    #[test]
+    fn ac_sc_13_a_second_backup_of_a_plan_waits_for_the_first() {
+        let (agent, repository) = (AgentId::new(), RepositoryId::new());
+        let (busy, other) = (PlanId::new(), PlanId::new());
+        let flights = vec![running_backup(busy, agent, repository)];
+        let waiting = vec![
+            backup(busy, agent, repository),
+            backup(other, agent, repository),
+        ];
+        let plans: Vec<_> = select(&waiting, &flights, &WIDE)
+            .iter()
+            .map(|job| job.plan_id)
+            .collect();
+        assert_eq!(plans, vec![Some(other)]);
+        assert_eq!(select(&waiting, &[], &WIDE).len(), 2);
+    }
+
+    #[test]
+    fn ac_sc_13_one_pass_starts_one_backup_of_a_plan() {
+        let (agent, repository, plan) = (AgentId::new(), RepositoryId::new(), PlanId::new());
+        let waiting: Vec<_> = (0..3).map(|_| backup(plan, agent, repository)).collect();
+        let chosen = select(&waiting, &[], &WIDE);
+        assert_eq!(chosen.len(), 1);
+        assert_eq!(chosen[0].id, waiting[0].id);
+    }
+
+    #[test]
+    fn ac_sc_13_a_plan_on_a_new_host_does_not_wait_for_the_old_host() {
+        let (old, new, plan) = (AgentId::new(), AgentId::new(), PlanId::new());
+        let repository = RepositoryId::new();
+        let flights = vec![running_backup(plan, old, repository)];
+        let waiting = vec![backup(plan, new, repository)];
+        assert_eq!(select(&waiting, &flights, &WIDE).len(), 1);
+    }
+
+    #[test]
+    fn ac_sc_13_a_waiting_backup_of_a_moved_plan_does_not_hold_the_new_repository() {
+        let (agent, plan) = (AgentId::new(), PlanId::new());
+        let (old, new) = (RepositoryId::new(), RepositoryId::new());
+        let flights = vec![running_backup(plan, agent, old)];
+        let waiting = vec![
+            backup(plan, agent, new),
+            job(JobKind::Prune, agent, new, JobStatus::Queued),
+        ];
+        let kinds: Vec<_> = select(&waiting, &flights, &WIDE)
+            .iter()
+            .map(|job| job.kind)
+            .collect();
+        assert_eq!(kinds, vec![JobKind::Prune]);
+    }
+
+    #[test]
+    fn ac_sc_13_only_a_backup_occupies_its_plan() {
+        let (agent, repository, plan) = (AgentId::new(), RepositoryId::new(), PlanId::new());
+        let flights = vec![InFlight {
+            plan_id: Some(plan),
+            ..running(JobKind::Restore, agent, repository)
+        }];
+        let waiting = vec![backup(plan, agent, repository)];
+        assert_eq!(select(&waiting, &flights, &WIDE).len(), 1);
     }
 }

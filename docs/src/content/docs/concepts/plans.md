@@ -61,7 +61,7 @@ A fire time is missed when the control plane does not run a job for it, for exam
 | Run the latest missed run | One job, for the latest older missed fire time. |
 | Skip the missed runs | No job for an older missed fire time. |
 
-The policy also decides what happens to the jobs that wait for an offline host:
+The policy also decides what happens to the jobs that wait for an offline host, or for the [running backup of the plan](/restichub/concepts/job-lifecycle/#two-backups-of-one-plan):
 
 - With the policy "Run the latest missed run" or "Skip the missed runs", a new scheduled job replaces the older scheduled jobs of the plan. The host did not take these jobs. The replaced jobs get the `expired` status. A host that was offline runs one backup when it returns, for the newest fire time. A job that the queue already sent does not change. A job that you started with Run now does not change.
 - With the policy "Run every missed run", the host runs each queued job.

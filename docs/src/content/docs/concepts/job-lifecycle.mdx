@@ -61,20 +61,14 @@ Several backups can run on one repository at the same time. The repository limit
 
 ### Two backups of one plan
 
-The queue does not keep the backups of one plan apart. A backup can take longer than the interval of the schedule. The next backup of the plan can then start on the same host before the first one ends. A retry or "Run now" can have the same result.
+One host runs one backup of a plan at a time. A backup can take longer than the interval of the schedule. The next backup of the plan then waits in the queue until the first one ends. The rule is the same for a scheduled job, a retry and "<Ui k="plans.run" />". Thus the [server scripts](/restichub/guides/scripts/) of two backups of one plan do not run at the same time.
 
-restic permits this. Each backup makes its own snapshot, and the repository stays correct. The two backups read the same files, so the load on the host is higher. The repository can hold some data two times until the next `prune`.
+- Backups of other plans do not wait. They can start on the same host at the same time.
+- The [missed run policy](/restichub/concepts/plans/#missed-runs) applies to the scheduled backups that wait. With "<Ui k="plans.missedRunPolicy.runAll" />", the host runs each of them. With the other policies, a new scheduled backup replaces the older one in the queue.
+- A backup that waits longer than its [acceptance window](#acceptance-window) expires. For "<Ui k="plans.run" />", the window is one hour.
+- When the agent is offline for 30 minutes, the control plane ends the running job as [lost](#lost-jobs). The host can still run that backup. The next backup of the plan does not wait for it.
 
-A [server script](/restichub/guides/scripts/) of the profile can run two times at the same moment. This can damage a backup, also with the built-in templates:
-
-- A database dump goes to a fixed file. One run can damage the file of the other run, and the damaged dump goes into the snapshot.
-- A script pair stops a service and starts it again. The first job can start the service while the second backup still reads its files.
-
-To prevent this, do one of these steps:
-
-- Select an interval that is longer than the longest backup of the plan.
-- Use a lock in the script, so that the second run stops with an error.
-- Set `RESTICHUB_QUEUE_AGENT_LIMIT` to 1. Then each host runs one job at a time. The setting applies to all hosts.
+Two plans can use the same profile on one host. Their backups can run at the same time, and their scripts also. This matters for a script that writes to a fixed file or stops a service. Use a different schedule for each plan, or use a lock in the script.
 
 ## Limits
 

@@ -1,4 +1,5 @@
-//! The repository barriers and the limits of the queue (FR-SC-04, FR-SC-08, AC-SC-03, AC-SC-08).
+//! The repository barriers and the limits of the queue (FR-SC-04, FR-SC-08, AC-SC-03, AC-SC-08,
+//! AC-SC-13).
 
 #![allow(clippy::expect_used)]
 
@@ -159,5 +160,41 @@ async fn ac_sc_08_the_global_limit_holds_across_agents() {
     env.pass().await;
     let total = first.jobs_within(QUIET).await.len() + second.jobs_within(QUIET).await.len();
     assert_eq!(total, 3, "the whole tenant runs three jobs at most");
+    env.db.cleanup().await;
+}
+
+#[tokio::test]
+async fn ac_sc_13_a_manual_run_waits_for_the_running_backup_of_its_plan() {
+    let Some(db) = common::test_db().await else {
+        return;
+    };
+    let env = Env::start(db, test_queue()).await;
+    let mut agent = env.connect_agent("plan-host").await;
+    let repository = env.create_repository(agent.id, "pw").await;
+    let profile = env.create_profile(json!({})).await;
+    let plan = env.create_plan(profile, agent.id, repository).await;
+
+    let first = env.run_plan(plan).await.to_string();
+    env.pass().await;
+    assert_eq!(agent.jobs_within(QUIET).await, vec![first.clone()]);
+    agent.start(&env, &first).await;
+
+    let second = env.run_plan(plan).await;
+    let other = env.run_fresh_plan(repository, agent.id).await;
+    env.pass().await;
+    assert_eq!(
+        agent.jobs_within(QUIET).await,
+        vec![other.to_string()],
+        "only the backup of the other plan starts"
+    );
+    assert_eq!(env.job_status(second).await, "queued");
+
+    agent.finish(&env, &first).await;
+    env.pass().await;
+    assert_eq!(
+        agent.jobs_within(QUIET).await,
+        vec![second.to_string()],
+        "the second backup starts after the first one ends"
+    );
     env.db.cleanup().await;
 }

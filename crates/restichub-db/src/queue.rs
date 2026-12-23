@@ -24,6 +24,7 @@ pub const MAX_PAGE_LIMIT: i64 = 200;
 pub struct InFlight {
     pub agent_id: AgentId,
     pub repository_id: Option<RepositoryId>,
+    pub plan_id: Option<PlanId>,
     pub kind: JobKind,
 }
 
@@ -134,7 +135,8 @@ pub async fn dispatchable(
 /// Lists the jobs that hold a slot of the limits.
 pub async fn in_flight(tx: &mut TenantTx<'_>) -> Result<Vec<InFlight>, DbError> {
     sqlx::query_as::<_, InFlight>(
-        "SELECT agent_id, repository_id, kind FROM jobs WHERE status IN ('sent', 'running')",
+        "SELECT agent_id, repository_id, plan_id, kind FROM jobs \
+         WHERE status IN ('sent', 'running')",
     )
     .fetch_all(tx.as_conn())
     .await
