@@ -206,18 +206,35 @@ pub fn apply() -> Result<()> {
     if !pending.try_exists()? {
         return Ok(());
     }
-    paths::check_identity_dir(&dir)?;
     let root = helper::directory();
     let lock = fs::File::create(root.join("apply.lock"))?;
     lock.try_lock()?;
-    let signed = SignedAgentUpdate::decode(fs::read(&pending)?.as_slice())?;
-    let request = AgentUpdateRequest::decode(signed.request.as_slice())?;
     let previous = root.join("previous.bin");
+    let applied = apply_request(&dir, &pending, &previous);
+    if applied.is_err() {
+        drop_unstarted(&pending, &previous)?;
+    }
+    applied
+}
+
+/// The agent refuses every job while the request exists, so a request that changed no file must
+/// not stay (AC-AG-16). With a previous image, the next start of the helper restores the agent.
+fn drop_unstarted(pending: &Path, previous: &Path) -> Result<()> {
+    if !previous.try_exists()? && pending.try_exists()? {
+        fs::remove_file(pending)?;
+    }
+    Ok(())
+}
+
+fn apply_request(dir: &Path, pending: &Path, previous: &Path) -> Result<()> {
+    paths::check_identity_dir(dir)?;
+    let signed = SignedAgentUpdate::decode(fs::read(pending)?.as_slice())?;
+    let request = AgentUpdateRequest::decode(signed.request.as_slice())?;
     let outcome = transaction(
-        &previous,
+        previous,
         &paths::agent_exe(),
         &HostService,
-        || prepare(&dir, &signed),
+        || prepare(dir, &signed),
         || {
             ensure!(
                 version(&paths::agent_exe())? == request.version,
@@ -225,7 +242,7 @@ pub fn apply() -> Result<()> {
             );
             Ok(())
         },
-        &dir,
+        dir,
         Duration::from_secs(300),
     )?;
     let result = AgentUpdateResult {
@@ -234,7 +251,7 @@ pub fn apply() -> Result<()> {
     };
     paths::replace_file(&dir.join(RESULT), &result.encode_to_vec())?;
     fs::remove_file(pending)?;
-    paths::sync_dir(&dir)
+    paths::sync_dir(dir)
 }
 
 fn prepare(dir: &Path, signed: &SignedAgentUpdate) -> Result<Vec<u8>> {

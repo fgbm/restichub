@@ -1,8 +1,6 @@
 #![allow(clippy::expect_used)]
 use super::*;
-use crate::{identity::StoredSigningKeys, journal::FileJournal};
 use ed25519_dalek::{Signer as _, SigningKey};
-use restichub_proto::{agent::v1::JobResult, signing::JobJournal as _};
 
 #[test]
 fn ac_ag_16_the_release_signature_binds_the_version_platform_and_binary() {
@@ -34,72 +32,24 @@ fn ac_ag_16_only_a_newer_release_can_replace_the_agent() {
     assert!(newer("invalid", "1.0.0").is_err());
 }
 
-#[tokio::test]
-async fn ac_ag_16_the_stored_result_of_a_finished_job_does_not_refuse_the_update() {
-    let dir = std::env::temp_dir().join(format!("restichub-update-idle-{}", std::process::id()));
+#[test]
+fn ac_ag_16_a_request_that_changed_no_file_does_not_block_the_jobs() {
+    let dir = std::env::temp_dir().join(format!("restichub-update-drop-{}", std::process::id()));
     fs::create_dir(&dir).expect("create test directory");
-    let mut journal =
-        FileJournal::load(dir.join(crate::journal::JOURNAL_FILE)).expect("empty journal");
-    let tomorrow = prost_types::Timestamp {
-        seconds: OffsetDateTime::now_utc().unix_timestamp() + 86_400,
-        nanos: 0,
-    };
-    journal.record_accepted("job-1", tomorrow);
-    journal.record_completed(
-        "job-1",
-        JobResult {
-            job_id: "job-1".to_owned(),
-            ..JobResult::default()
-        },
-    );
-    journal.persist().expect("write the journal");
-    let jobs = Jobs::open("restic".into(), String::new(), dir.join("cache"), &dir)
-        .expect("open the journal");
-    assert_eq!(jobs.held_job_ids(), ["job-1"]);
+    let (pending, previous) = (dir.join(PENDING), dir.join("previous.bin"));
 
-    let key = SigningKey::from_bytes(&[7; 32]);
-    let mut ring = KeyRing::new();
-    ring.insert("key", key.verifying_key()).expect("key");
-    let identity = StoredIdentity {
-        agent_id: "host".to_owned(),
-        tenant_id: "tenant".to_owned(),
-        cp_url: String::new(),
-        grpc_endpoint: None,
-        key_pem: String::new(),
-        certificate_der: Vec::new(),
-        ca_chain_der: Vec::new(),
-        signing_keys: StoredSigningKeys {
-            keys: Vec::new(),
-            signature: String::new(),
-        },
-    };
-    let request = AgentUpdateRequest {
-        agent_id: "host".to_owned(),
-        tenant_id: "tenant".to_owned(),
-        request_id: "00000000-0000-0000-0000-000000000001".to_owned(),
-        issued_at_ms: now_ms(),
-        version: "999.0.0".to_owned(),
-    }
-    .encode_to_vec();
-    let signed = SignedAgentUpdate {
-        signature: key
-            .sign(&[AGENT_UPDATE_CONTEXT, &request].concat())
-            .to_bytes()
-            .to_vec(),
-        request,
-        signer_key_id: "key".to_owned(),
-    };
-    let (tx, mut rx) = mpsc::channel(1);
-    accept(&dir, &identity, &ring, &signed, &jobs, &tx)
-        .await
-        .expect("answer the request");
-    let Some(agent_message::Payload::UpdateResult(result)) =
-        rx.recv().await.and_then(|message| message.payload)
-    else {
-        panic!("the agent must answer with an update result");
-    };
-    // The agent goes on to the update itself, which a test directory cannot start.
-    assert_eq!(result.outcome(), Outcome::Failed);
+    fs::write(&pending, "request").expect("write the request");
+    fs::write(&previous, "image").expect("write the previous image");
+    drop_unstarted(&pending, &previous).expect("keep the request");
+    assert!(
+        pending.exists(),
+        "the next start must restore the previous agent"
+    );
+
+    fs::remove_file(&previous).expect("remove the previous image");
+    drop_unstarted(&pending, &previous).expect("drop the request");
+    assert!(!pending.exists(), "the agent must take jobs again");
+    drop_unstarted(&pending, &previous).expect("nothing to drop");
     fs::remove_dir_all(dir).expect("remove test directory");
 }
 

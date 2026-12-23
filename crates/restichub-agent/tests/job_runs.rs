@@ -161,14 +161,10 @@ async fn ac_ag_16_only_a_running_job_makes_the_host_busy() {
     assert!(jobs.has_running_job(), "the step sleeps for 1.5 s");
 
     wait_result(&mut rx).await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while jobs.has_running_job() {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "a finished job must leave the running jobs"
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    assert!(
+        !jobs.has_running_job(),
+        "the result comes after the job left the running jobs"
+    );
     assert_eq!(jobs.held_job_ids(), ["job-1"]);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&path);
