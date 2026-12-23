@@ -20,23 +20,6 @@ use uuid::Uuid;
 
 use crate::queue_support::{Env, FakeAgent, decode_job_id, eventually};
 
-/// The `fake-restic` example of the agent crate. A run of this package alone needs
-/// `cargo build -p restichub-agent --example fake-restic` first.
-pub fn fake_restic() -> PathBuf {
-    let exe = std::env::current_exe().expect("cannot find the test binary");
-    let dir = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("the test binary holds a target directory");
-    let program = dir.join("examples").join("fake-restic");
-    assert!(
-        program.exists(),
-        "build the fake-restic example of the agent crate first: {}",
-        program.display()
-    );
-    program
-}
-
 pub fn sha256_hex(path: &Path) -> String {
     use std::fmt::Write as _;
 

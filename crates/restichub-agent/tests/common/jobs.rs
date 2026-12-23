@@ -42,20 +42,18 @@ impl Restic for FakeRestic {
     }
 }
 
-/// The path of the `fake-restic` example next to the test binary.
+/// Cargo puts the example in `examples` of the profile directory. The depth of the test binary below
+/// that directory is internal to Cargo.
 #[must_use]
 pub fn fake_restic() -> PathBuf {
-    let exe = std::env::current_exe().expect("cannot find the test binary");
-    let dir = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("the test binary holds a target directory");
-    let name = if cfg!(windows) {
-        "fake-restic.exe"
-    } else {
-        "fake-restic"
-    };
-    dir.join("examples").join(name)
+    let example =
+        Path::new("examples").join(format!("fake-restic{}", std::env::consts::EXE_SUFFIX));
+    std::env::current_exe()
+        .expect("cannot find the test binary")
+        .ancestors()
+        .map(|dir| dir.join(&example))
+        .find(|program| program.exists())
+        .expect("build the fake-restic example of the agent crate first")
 }
 
 #[must_use]
@@ -102,11 +100,6 @@ pub fn options() -> StreamOptions {
 #[must_use]
 pub fn program_jobs(dir: &Path) -> Jobs {
     let program = fake_restic();
-    assert!(
-        program.exists(),
-        "the fake-restic example must be built: {}",
-        program.display()
-    );
     let expected = sha256_hex(&program);
     Jobs::open(program, expected, dir.join("cache"), dir)
         .expect("the job journal must open")

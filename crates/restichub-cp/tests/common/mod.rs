@@ -7,6 +7,7 @@
 #![allow(clippy::expect_used)]
 
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::Router;
@@ -29,6 +30,22 @@ use tower::ServiceExt;
 
 pub const COOKIE_NAME: &str = "__Host-restichub_session";
 pub const CSRF: (&str, &str) = ("x-restichub-csrf", "1");
+
+/// The `fake-restic` example of the agent crate. A run of this package alone needs
+/// `cargo build -p restichub-agent --example fake-restic` first.
+///
+/// Cargo puts the example in `examples` of the profile directory. The depth of the test binary below
+/// that directory is internal to Cargo.
+pub fn fake_restic() -> PathBuf {
+    let example =
+        Path::new("examples").join(format!("fake-restic{}", std::env::consts::EXE_SUFFIX));
+    std::env::current_exe()
+        .expect("cannot find the test binary")
+        .ancestors()
+        .map(|dir| dir.join(&example))
+        .find(|program| program.exists())
+        .expect("build the fake-restic example of the agent crate first")
+}
 
 pub fn peer() -> ConnectInfo<SocketAddr> {
     ConnectInfo(

@@ -20,10 +20,11 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
+use common::fake_restic;
 use queue_support::{Env, decode_job_id, eventually, test_queue};
 use restore_support::{
-    RealAgent, fake_restic, finished_job, initialized_repository, ls_uri, restore_body,
-    restore_uri, snapshots_uri, work_dir,
+    RealAgent, finished_job, initialized_repository, ls_uri, restore_body, restore_uri,
+    snapshots_uri, work_dir,
 };
 
 const SNAPSHOTS: &str =

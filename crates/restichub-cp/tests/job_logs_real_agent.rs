@@ -14,7 +14,7 @@
 mod common;
 mod queue_support;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use restichub_agent::jobs::Jobs;
 use restichub_canary_scan::{Canary, Scanner};
@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
+use common::fake_restic;
 use queue_support::{Env, decode_job_id, eventually, test_queue};
 
 const CANARY: &str = "CANARY-repository-password-7f3a9c1e5d";
@@ -35,21 +36,6 @@ snapshot deadbeef saved
 
 const BACKUP_ERRORS: &str =
     "Fatal: the key {PASSWORD} is not accepted by {REPOSITORY}\nwarning: echo {PASSWORD}\n";
-
-fn fake_restic() -> PathBuf {
-    let exe = std::env::current_exe().expect("cannot find the test binary");
-    let dir = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("the test binary holds a target directory");
-    let program = dir.join("examples").join("fake-restic");
-    assert!(
-        program.exists(),
-        "build the fake-restic example of the agent crate first: {}",
-        program.display()
-    );
-    program
-}
 
 fn sha256_hex(path: &Path) -> String {
     use std::fmt::Write as _;
