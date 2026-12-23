@@ -9,6 +9,7 @@ description: Как найти причину проблемы по её при�
 
 | Признак | Причина | Действие |
 |---|---|---|
+| `install.sh` останавливается с сообщением `cosign did not confirm the signature` | Во время проверки пропала сеть, или файл не принадлежит выпуску. Причину называют строки `cosign` над сообщением. | После ошибки сети запустите скрипт ещё раз. При любой другой ошибке не используйте этот выпуск. См. [Проверка выпуска](/restichub/ru/operations/verify-a-release/). |
 | `docker compose ps cp` не показывает `(healthy)` | Сервер управления не запустился. | Прочитайте `docker compose logs cp`. Последняя строка с ошибкой называет причину. |
 | Сервер управления останавливается с ошибкой о файле ключа | Файл `/etc/restichub/secrets/restichub_kek` принадлежит не uid 10001, или его могут читать другие. На сервере, установленном через `git clone`, файл лежит в `/opt/restichub/deploy/reference/secrets`. | Выполните `sudo chown 10001:10001 /etc/restichub/secrets/restichub_kek` и `sudo chmod 400 /etc/restichub/secrets/restichub_kek`. См. [Файл окружения](/restichub/ru/getting-started/install-control-plane/#файл-окружения). |
 | Браузер показывает ошибку сертификата | Caddy не получил сертификат. Межсетевой экран закрывает порт 80 или 443, или DNS-запись указывает на другой адрес. | Откройте порты и исправьте DNS-запись. Прочитайте `docker compose logs caddy`. |

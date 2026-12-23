@@ -521,6 +521,13 @@ get_cosign() {
   "$cosign" version >/dev/null 2>&1 || die "cosign $cosign_version does not run on this server"
 }
 
+# cosign reads the trust root of Sigstore and the signature of an image from the network, so a
+# failure of cosign is not always a bad signature.
+signature_failed() {
+  cat "$work/cosign.log" >&2
+  die "cosign did not confirm the signature of $1 for the release v$version; the lines above give the cause. After a network error, run this script again. After any other error, do not use this release"
+}
+
 get_release() {
   local name=restichub-deploy-$version
   local archive=$work/$name.tar.gz
@@ -529,10 +536,7 @@ get_release() {
   fetch "$releases_url/v$version/$name.tar.gz.sigstore.json" "$archive.sigstore.json"
   set_check_args
   "$cosign" verify-blob --bundle "$archive.sigstore.json" "${check_args[@]}" "$archive" \
-    >"$work/cosign.log" 2>&1 || {
-    cat "$work/cosign.log" >&2
-    die "the signature of $name.tar.gz is not valid for the release v$version"
-  }
+    >"$work/cosign.log" 2>&1 || signature_failed "$name.tar.gz"
   local entry
   while IFS= read -r entry; do
     case "$entry" in
@@ -561,15 +565,14 @@ get_release() {
 
 verify_image() {
   say "Verifying the image $image_ref"
-  "$cosign" verify "${check_args[@]}" "$image_ref" >"$work/cosign.log" 2>&1 || {
-    cat "$work/cosign.log" >&2
-    die "the signature of the image $image_ref is not valid for the release v$version"
-  }
+  "$cosign" verify "${check_args[@]}" "$image_ref" >"$work/cosign.log" 2>&1 ||
+    signature_failed "the image $image_ref"
   docker pull --quiet "$image_ref" >/dev/null
 }
 
-# A failed pull before the change leaves the old stack as it is. $1 is the environment file
-# of the running stack; the verified image replaces its RESTICHUB_IMAGE.
+# A failed pull before the change leaves the old stack as it is, so an upgrade and a move pull
+# nothing after start_change. $1 is the environment file of the running stack; the verified
+# image replaces its RESTICHUB_IMAGE.
 pull_images() {
   say "Pulling the images of the release $version"
   RESTICHUB_IMAGE=$image_ref docker compose -p "$project" -f "$work/release/compose.yaml" --env-file "$1" pull --quiet ||
@@ -844,7 +847,6 @@ wait_healthy() {
 
 start_stack() {
   say "Starting the stack"
-  compose pull --quiet
   if [ "$mode" != install ]; then
     # Only PostgreSQL starts first, so no migration runs before the database is proven. Compose
     # keeps a container with the same configuration hash, and the hash does not hold the
@@ -942,6 +944,8 @@ run_install() {
   # check_install_target found no directory or an empty one.
   record "$install_dir"
   place_release
+  say "Pulling the images of the release $version"
+  compose pull --quiet || die "the pull of the images of the release $version failed"
   start_stack
   created=()
   confirm_kek_saved
