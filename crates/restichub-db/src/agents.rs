@@ -428,7 +428,8 @@ pub enum ReplaceOutcome {
 /// carry the same machine hash, and the new row was created after the old row. A contact of the old
 /// row after that proves two computers, so the pair does not qualify (ADR-0058). The old row must
 /// have been silent for `online_window`. The checks live in the statement, so a request cannot move
-/// data between unrelated hosts or in the wrong direction.
+/// data between unrelated hosts or in the wrong direction. For a label key that both rows hold, the
+/// value of the new row stays.
 pub async fn replace(
     tx: &mut TenantTx<'_>,
     new: AgentId,
@@ -495,7 +496,13 @@ pub async fn replace(
     .rows_affected();
     sqlx::query(
         "UPDATE agents AS n SET labels = ARRAY( \
-             SELECT DISTINCT label FROM unnest(n.labels || o.labels) AS label ORDER BY label) \
+             SELECT label FROM unnest(n.labels) AS label \
+             UNION \
+             SELECT label FROM unnest(o.labels) AS label \
+             WHERE NOT EXISTS (SELECT 1 FROM unnest(n.labels) AS own \
+                               WHERE label LIKE '%=%' \
+                                 AND starts_with(own, split_part(label, '=', 1) || '=')) \
+             ORDER BY label) \
          FROM agents AS o WHERE n.id = $1 AND o.id = $2",
     )
     .bind(new)

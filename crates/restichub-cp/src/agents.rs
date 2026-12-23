@@ -210,8 +210,9 @@ impl AgentView {
 pub struct EditAgentRequest {
     /// Unchanged when absent.
     pub hostname: Option<String>,
-    /// Replaces the whole set; unchanged when absent. Each item holds 1 to 63 characters from
-    /// `a-z`, `0-9` and `-`. Duplicates are removed.
+    /// Replaces the whole set; unchanged when absent. Each item holds 1 to 63 characters: a
+    /// tag from `a-z`, `0-9` and `-`, or `key=value`. A value starts with a letter or a digit and
+    /// can also hold `.` and `_`. A key occurs one time. Duplicates are removed.
     pub labels: Option<Vec<String>>,
 }
 

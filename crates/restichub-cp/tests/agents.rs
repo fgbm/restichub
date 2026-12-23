@@ -327,12 +327,13 @@ async fn ac_id_12_an_admin_changes_the_labels_of_a_host() {
             "PATCH",
             &path,
             Some(&admin),
-            Some(json!({"labels": ["env=prod"]})),
+            Some(json!({"labels": ["env=prod", "env=dev"]})),
         ),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(problem["field"], "labels", "{problem}");
+    assert_eq!(problem["reason"], "duplicate", "{problem}");
 
     // The same labels and a rename without labels keep the labels and record only the change.
     let (status, _, body) = send(

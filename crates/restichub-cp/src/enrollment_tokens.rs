@@ -32,8 +32,9 @@ const MIN_TTL_SECONDS: i64 = 60;
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateEnrollmentTokenRequest {
-    /// Carried to the enrolled agent row in the registry. Each holds 1 to 63 characters from
-    /// `a-z`, `0-9` and `-`. Duplicates are removed.
+    /// Carried to the enrolled agent row in the registry. Each holds 1 to 63 characters: a
+    /// tag from `a-z`, `0-9` and `-`, or `key=value`. A value starts with a letter or a digit and
+    /// can also hold `.` and `_`. A key occurs one time. Duplicates are removed.
     pub labels: Option<Vec<String>>,
     /// The time to live in seconds. Between 60 and 86400. The default is 3600.
     pub ttl_seconds: Option<i64>,
