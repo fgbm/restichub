@@ -114,7 +114,7 @@ pub(crate) async fn accept(
         now_ms(),
     )?;
     reserve(dir, &request)?;
-    let outcome = if !jobs.held_job_ids().is_empty() || pending() {
+    let outcome = if jobs.has_running_job() || pending() {
         Outcome::Busy
     } else {
         match start(dir, signed, &request) {
