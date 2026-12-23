@@ -138,6 +138,8 @@ fn start(dir: &Path, signed: &SignedAgentUpdate, request: &AgentUpdateRequest) -
         "agent updates are unavailable"
     );
     newer(&request.version, BUILD_VERSION)?;
+    // The helper refuses such a directory too, but then the request blocks the jobs (AC-AG-16).
+    paths::check_identity_dir(dir)?;
     let path = dir.join(PENDING);
     paths::replace_file(&path, &signed.encode_to_vec())?;
     if let Err(error) = helper::start() {
@@ -209,6 +211,8 @@ pub fn apply() -> Result<()> {
     let root = helper::directory();
     let lock = fs::File::create(root.join("apply.lock"))?;
     lock.try_lock()?;
+    // An unsafe directory can lead the removal below to another file, so the request stays then.
+    paths::check_identity_dir(&dir)?;
     let previous = root.join("previous.bin");
     let applied = apply_request(&dir, &pending, &previous);
     if applied.is_err() {
@@ -227,7 +231,6 @@ fn drop_unstarted(pending: &Path, previous: &Path) -> Result<()> {
 }
 
 fn apply_request(dir: &Path, pending: &Path, previous: &Path) -> Result<()> {
-    paths::check_identity_dir(dir)?;
     let signed = SignedAgentUpdate::decode(fs::read(pending)?.as_slice())?;
     let request = AgentUpdateRequest::decode(signed.request.as_slice())?;
     let outcome = transaction(
