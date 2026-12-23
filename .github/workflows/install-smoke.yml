@@ -1074,6 +1074,9 @@ jobs:
       # The old agent comes from its source tag: the published Windows package of that release does
       # not start. Separate targets keep crates of the same version from different tags apart.
       - name: Build the old agent
+        env:
+          # The lints of the current Rust are newer than this source.
+          CARGO_BUILD_WARNINGS: allow
         run: |
           set -euo pipefail
           git fetch --no-tags --depth 1 origin "refs/tags/$OLD_AGENT_TAG:refs/tags/$OLD_AGENT_TAG"
