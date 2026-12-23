@@ -37,7 +37,7 @@ Open the job, and read the reason under its title and the log of the failed step
 
 | Symptom | Cause | Action |
 |---|---|---|
-| The job stays in "Waiting" | The host is offline, or another job holds the repository. | Check the host. See [Repository barriers](/restichub/concepts/job-lifecycle/#repository-barriers). |
+| The job stays in "Waiting" | The host is offline, another job holds the repository, or a backup of the same plan runs on the host. | Check the host and its running jobs. See [Repository barriers](/restichub/concepts/job-lifecycle/#repository-barriers) and [Two backups of one plan](/restichub/concepts/job-lifecycle/#two-backups-of-one-plan). |
 | The job failed with `wrong_password` | The repository password or the access keys are wrong. | Correct the secrets on the page of the repository. |
 | The job failed with `step_failed` | restic stopped with an error. | Read the log of the step. The last lines give the restic error. |
 | A job on a local repository fails with `read-only file system`, `repository_path_denied` or `repository_read_only` | On Linux the service can write a local repository only below a repository root. The path is outside the roots, or the installed unit does not list the root yet. | Add the root to `/etc/restichub-agent-repository-roots.txt` and run `sudo /opt/restichub-agent/bin/restichub-agent install-service`. See [A local repository on Linux](/restichub/getting-started/add-a-repository/#a-local-repository-on-linux). |

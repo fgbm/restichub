@@ -179,7 +179,7 @@ A user can be a member of more than one tenant. In the MVP a role applies to the
 | FR-SC-05 | The CP always sends `--retry-lock`. Exit code 11 causes a delayed retry, not a failure. | M |
 | FR-SC-06 | Stale lock recovery. The CP runs `unlock` without `--remove-all` only when it knows that no operation runs on the repository. The CP waits at least 30 minutes after it loses an agent that held a lock. Only an Admin can run the `unlock_all` step, manually and after a confirmation. | M |
 | FR-SC-07 | Missed run policy for an offline agent: run all, run the latest only, skip. Each job has an expiry time. | M |
-| FR-SC-08 | Concurrency limits for each agent, each repository and globally. Maintenance windows and blackout periods. | M (limits), 1.0 (windows) |
+| FR-SC-08 | Concurrency limits for each agent, each repository and globally. One host runs one backup of a plan at a time. Maintenance windows and blackout periods. | M (limits), 1.0 (windows) |
 | FR-SC-09 | Manual run and cancellation from the UI. Cancellation on timeout. | M |
 | FR-SC-10 | Event triggers: agent connection, webhook, chain "after plan A succeeds". | 1.0 (chain), L (webhook) |
 | FR-SC-11 | Plan assignment to one agent or by a label selector (`os=windows, env=prod`). | M (agent), 1.0 (selector) |

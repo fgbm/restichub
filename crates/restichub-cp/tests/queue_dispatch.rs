@@ -593,7 +593,7 @@ async fn fr_pf_12_an_old_agent_receives_a_parameter_value_as_a_secret_value() {
 
     // The agent that announces `script-masked-value` keeps the marking of the text value.
     let mut current = agent;
-    env.run_plan(plan).await;
+    let first = env.run_plan(plan).await.to_string();
     env.pass().await;
     let signed = current.job().await;
     let job = env.verify(&signed, &current).await;
@@ -601,6 +601,8 @@ async fn fr_pf_12_an_old_agent_receives_a_parameter_value_as_a_secret_value() {
         script_value(&job, "PGDIR"),
         script_env::Value::MaskedValue("/srv/pg".to_owned())
     );
+    current.start(&env, &first).await;
+    current.finish(&env, &first).await;
 
     // The agent comes back from a package that knows no `masked_value`.
     let old: Vec<String> = restichub_proto::AgentCapability::ALL
