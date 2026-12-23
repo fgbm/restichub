@@ -272,7 +272,9 @@ pub fn validate_token_name(field: &'static str, value: &str) -> Result<String, V
     Ok(value.to_owned())
 }
 
-/// A label holds 1 to [`MAX_LABEL`] characters from `a-z`, `0-9` and `-`.
+/// Accepts a tag or a `key=value` pair of 1 to [`MAX_LABEL`] characters.
+///
+/// A value can expand in a path (FR-PF-03), so it starts with a letter or a digit: `..` is refused.
 pub fn validate_label(field: &'static str, value: &str) -> Result<String, ValidationError> {
     let value = value.trim();
     let count = value.chars().count();
@@ -282,15 +284,31 @@ pub fn validate_label(field: &'static str, value: &str) -> Result<String, Valida
     if count > MAX_LABEL {
         return Err(ValidationError::new(field, Reason::TooLong));
     }
-    if !value.chars().all(|character| {
-        character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
-    }) {
+    let alphanumeric =
+        |character: char| character.is_ascii_lowercase() || character.is_ascii_digit();
+    let (key, pair_value) = match value.split_once('=') {
+        Some((key, pair_value)) => (key, Some(pair_value)),
+        None => (value, None),
+    };
+    if !key
+        .chars()
+        .all(|character| alphanumeric(character) || character == '-')
+        || !pair_value
+            .unwrap_or_default()
+            .chars()
+            .all(|character| alphanumeric(character) || matches!(character, '.' | '_' | '-'))
+    {
         return Err(ValidationError::new(field, Reason::InvalidCharacter));
+    }
+    if key.is_empty() || pair_value.is_some_and(|value| !value.starts_with(alphanumeric)) {
+        return Err(ValidationError::new(field, Reason::InvalidFormat));
     }
     Ok(value.to_owned())
 }
 
 /// Validates each label of a list and drops the duplicates, keeping the order.
+///
+/// Two values of one key are refused: `{{agent.label.<key>}}` could not tell which one to use.
 pub fn validate_labels(
     field: &'static str,
     values: &[String],
@@ -298,9 +316,18 @@ pub fn validate_labels(
     let mut labels = Vec::new();
     for value in values {
         let label = validate_label(field, value)?;
-        if !labels.contains(&label) {
-            labels.push(label);
+        if labels.contains(&label) {
+            continue;
         }
+        if let Some((key, _)) = label.split_once('=')
+            && labels
+                .iter()
+                .filter_map(|other: &String| other.split_once('='))
+                .any(|(other, _)| other == key)
+        {
+            return Err(ValidationError::new(field, Reason::Duplicate));
+        }
+        labels.push(label);
     }
     Ok(labels)
 }
@@ -583,13 +610,47 @@ mod tests {
         MAX_BUCKET, MAX_DISPLAY_NAME, MAX_EMAIL, MAX_RECORD_NAME, MAX_REPOSITORY_NAME,
         MAX_REST_USERNAME, MAX_SECRET_NAME, MAX_SECRET_VALUE, MAX_TENANT_NAME, MAX_USERNAME,
         Reason, ValidationError, validate_bucket, validate_display_name, validate_email,
-        validate_endpoint, validate_expiry, validate_local_path, validate_profile_path,
-        validate_record_name, validate_repository_name, validate_rest_username, validate_s3_prefix,
-        validate_secret_name, validate_secret_value, validate_tenant_name, validate_token_name,
-        validate_username,
+        validate_endpoint, validate_expiry, validate_labels, validate_local_path,
+        validate_profile_path, validate_record_name, validate_repository_name,
+        validate_rest_username, validate_s3_prefix, validate_secret_name, validate_secret_value,
+        validate_tenant_name, validate_token_name, validate_username,
     };
 
     const FIELD: &str = "value";
+
+    fn labels(values: &[&str]) -> Result<Vec<String>, Reason> {
+        let values: Vec<String> = values.iter().map(|&value| value.to_owned()).collect();
+        validate_labels(FIELD, &values).map_err(|error| error.reason)
+    }
+
+    #[test]
+    fn ac_id_12_a_label_is_a_tag_or_a_key_with_a_value() {
+        let good = ["web", "env=prod", "db-1=pg_16.2-a", "zone=1"];
+        assert_eq!(labels(&good), Ok(good.map(str::to_owned).to_vec()));
+        assert_eq!(
+            labels(&["a", "a", "k=v", "k=v"]),
+            Ok(vec!["a".into(), "k=v".into()])
+        );
+        // A tag and a key of the same text do not compete for one variable.
+        assert!(labels(&["env", "env=prod"]).is_ok());
+
+        for bad in ["=prod", "env=", "env=..", "env=-x", "env=_x"] {
+            assert_eq!(labels(&[bad]), Err(Reason::InvalidFormat), "{bad}");
+        }
+        for bad in [
+            "Web",
+            "e.nv=prod",
+            "env=Prod",
+            "a=b=c",
+            "env=a/b",
+            "env=a b",
+            "env={{os}}",
+        ] {
+            assert_eq!(labels(&[bad]), Err(Reason::InvalidCharacter), "{bad}");
+        }
+        assert_eq!(labels(&["env=prod", "env=dev"]), Err(Reason::Duplicate));
+        assert_eq!(labels(&[&"a".repeat(64)]), Err(Reason::TooLong));
+    }
 
     #[test]
     fn a_username_is_trimmed_and_checked() {

@@ -237,7 +237,8 @@ The response has the same fields as in step 1, and the field `replaces_agent_id`
 - Behind a reverse proxy, set [`RESTICHUB_TRUSTED_PROXIES`](/restichub/reference/environment-variables/). Otherwise all hosts share the counter of the proxy address.
 - Many hosts behind one NAT share one counter. Enroll more than 10 such hosts in groups, with one minute between the groups.
 - A token expires after its time to live: 60 to 86400 seconds.
-- A label has 1 to 63 characters: `a-z`, `0-9` and `-`. The control plane removes duplicate labels.
+- A label has 1 to 63 characters. It is a tag, for example `web`, or a pair `key=value`, for example `env=prod`. A tag and a key hold `a-z`, `0-9` and `-`. A value can also hold `.` and `_`, and it starts with a letter or a digit.
+- A host has one value for each key. The control plane refuses a second value and removes duplicate labels. A profile reads the value with the [variable](/restichub/reference/variables/) `agent.label.<key>`.
 
 ## Troubleshooting
 

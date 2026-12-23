@@ -356,17 +356,17 @@ describe('the Hosts screen', () => {
 		const labels = within(dialog).getByLabelText('Labels');
 		await user.type(labels, 'Bad_label,');
 		expect(within(dialog).getByRole('alert')).toHaveTextContent(
-			'Bad_label: Use only the letters a-z, the digits 0-9 and the hyphen.'
+			'Bad_label: Use a tag or key=value with the letters a-z, the digits 0-9 and the hyphen.'
 		);
 		await user.clear(labels);
 		await user.click(within(dialog).getByRole('button', { name: 'Remove office' }));
-		await user.type(labels, 'prod db ');
+		await user.type(labels, 'env=prod db ');
 		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
 		await waitFor(() =>
 			expect(mocks.editAgent).toHaveBeenCalledWith('a_01', {
 				hostname: 'new-name',
-				labels: ['prod', 'db']
+				labels: ['env=prod', 'db']
 			})
 		);
 	});
@@ -650,7 +650,7 @@ describe('the Hosts screen', () => {
 		const field = within(dialog).getByLabelText('Labels');
 		await user.type(field, 'test, timeweb, Bad_label,');
 		expect(within(dialog).getByRole('alert')).toHaveTextContent(
-			'Bad_label: Use only the letters a-z, the digits 0-9 and the hyphen.'
+			'Bad_label: Use a tag or key=value with the letters a-z, the digits 0-9 and the hyphen.'
 		);
 		expect(field).toHaveValue('Bad_label,');
 		await user.clear(field);

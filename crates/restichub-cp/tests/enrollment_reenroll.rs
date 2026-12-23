@@ -285,6 +285,23 @@ async fn ac_id_09_replace_moves_plans_and_maintenance_references_and_revokes_the
         id
     };
 
+    for (agent, labels) in [
+        (old, json!(["db", "env=prod", "zone=a"])),
+        (new, json!(["env=dev", "web"])),
+    ] {
+        let (status, _, body) = send(
+            &env.api,
+            request(
+                "PATCH",
+                &format!("/api/v1/agents/{agent}"),
+                Some(&env.cookie),
+                Some(json!({"labels": labels})),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
     // A pair without a shared machine identifier is refused.
     let (status, _, _) = send(
         &env.api,
@@ -315,6 +332,11 @@ async fn ac_id_09_replace_moves_plans_and_maintenance_references_and_revokes_the
     let items = agents(&env).await;
     assert_eq!(find(&items, old)["status"], "revoked");
     assert_eq!(find(&items, new)["status"], "active");
+    assert_eq!(
+        find(&items, new)["labels"],
+        json!(["db", "env=dev", "web", "zone=a"]),
+        "the newer record keeps its value of a key"
+    );
     assert!(find(&items, new)["possible_duplicate_of"].is_null());
     assert_eq!(audit_count(&env, "agent_replace").await, 1);
 

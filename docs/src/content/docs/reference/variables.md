@@ -23,6 +23,8 @@ The expansion runs one time. A substituted value is not expanded again.
 | `date` | The date of the run, in the format `%Y-%m-%d`. | `2026-10-14` |
 | `date:<format>` | The date of the run in your format. | `{{date:%Y%m%d}}` gives `20261014` |
 
+Only a label of the form `key=value` gives a variable. For example, the label `env=prod` sets `agent.label.env`. A label without `=`, for example `web`, is a tag to find hosts.
+
 The label must exist on the host of the plan. The control plane refuses the plan or the job when the host does not set the label.
 
 ### The date format
@@ -87,7 +89,7 @@ A name that is not declared gives the hint "The parameter … is not declared." 
 | Error | Cause |
 |---|---|
 | `unknown variable` | The name is not in the tables above. |
-| `agent label … is missing` | No host of the plans sets the label. |
+| `agent label … is missing` | No host of the plans has a label `key=value` with this key. |
 | `invalid date format` | The format holds a directive other than the table above. |
 | `unterminated variable` | The closing `}}` is missing. |
 | `the parameter … has no value` | No source gives a value to the parameter. |

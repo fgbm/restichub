@@ -2241,8 +2241,9 @@ export interface components {
         };
         CreateEnrollmentTokenRequest: {
             /**
-             * @description Carried to the enrolled agent row in the registry. Each holds 1 to 63 characters from
-             *     `a-z`, `0-9` and `-`. Duplicates are removed.
+             * @description Carried to the enrolled agent row in the registry. Each holds 1 to 63 characters: a
+             *     tag from `a-z`, `0-9` and `-`, or `key=value`. A value starts with a letter or a digit and
+             *     can also hold `.` and `_`. A key occurs one time. Duplicates are removed.
              */
             labels?: string[] | null;
             /**
@@ -2478,8 +2479,9 @@ export interface components {
             /** @description Unchanged when absent. */
             hostname?: string | null;
             /**
-             * @description Replaces the whole set; unchanged when absent. Each item holds 1 to 63 characters from
-             *     `a-z`, `0-9` and `-`. Duplicates are removed.
+             * @description Replaces the whole set; unchanged when absent. Each item holds 1 to 63 characters: a
+             *     tag from `a-z`, `0-9` and `-`, or `key=value`. A value starts with a letter or a digit and
+             *     can also hold `.` and `_`. A key occurs one time. Duplicates are removed.
              */
             labels?: string[] | null;
         };

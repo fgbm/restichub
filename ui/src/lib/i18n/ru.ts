@@ -551,8 +551,9 @@ export const ru: Record<MessageKey, string> = {
 		'Это действие отзовёт хост «{name}». Сервер управления закроет его поток и отклонит следующее подключение. Продолжить?',
 	'hosts.revoked': 'Хост отозван.',
 	'hosts.labels': 'Метки',
-	'hosts.labelsPlaceholder': 'Добавьте метку и нажмите Enter',
-	'hosts.labelInvalid': 'Только латинские буквы a-z, цифры 0-9 и дефис.',
+	'hosts.labelsPlaceholder': 'например, env=prod, затем Enter',
+	'hosts.labelInvalid':
+		'Укажите тег или пару ключ=значение: латинские буквы a-z, цифры 0-9 и дефис. В значении допустимы также точка и подчёркивание.',
 	'hosts.createToken': 'Показать команду',
 	'hosts.installTitle': 'Установите агент на хост',
 	'hosts.commandOnce': 'Команда показывается один раз',

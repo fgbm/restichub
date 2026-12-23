@@ -545,8 +545,9 @@ export const en = {
 		'This action revokes the host "{name}". The control plane closes its stream and refuses the next connection. Continue?',
 	'hosts.revoked': 'The host is revoked.',
 	'hosts.labels': 'Labels',
-	'hosts.labelsPlaceholder': 'Add a label and press Enter',
-	'hosts.labelInvalid': 'Use only the letters a-z, the digits 0-9 and the hyphen.',
+	'hosts.labelsPlaceholder': 'e.g. env=prod, then press Enter',
+	'hosts.labelInvalid':
+		'Use a tag or key=value with the letters a-z, the digits 0-9 and the hyphen. A value can also hold a dot and an underscore.',
 	'hosts.createToken': 'Show the command',
 	'hosts.installTitle': 'Install the agent on the host',
 	'hosts.commandOnce': 'This command appears one time only',

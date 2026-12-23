@@ -984,24 +984,22 @@ async fn ac_pf_03_each_agent_gets_its_own_values() {
     let app = app_with_kek(db.database());
     let cookie = seed_session(db.database(), tenant, "admin", "admin").await;
 
-    let prod = seed_agent_full(
-        db.database(),
-        tenant,
-        "web-prod",
-        "linux",
-        "0.19.0",
-        &["env=prod".to_owned()],
-    )
-    .await;
-    let dev = seed_agent_full(
-        db.database(),
-        tenant,
-        "web-dev",
-        "linux",
-        "0.19.0",
-        &["env=dev".to_owned()],
-    )
-    .await;
+    let prod = seed_agent_full(db.database(), tenant, "web-prod", "linux", "0.19.0", &[]).await;
+    let dev = seed_agent_full(db.database(), tenant, "web-dev", "linux", "0.19.0", &[]).await;
+    // The API sets the labels, so the rule of a label and the variable cannot drift apart.
+    for (agent, label) in [(prod, "env=prod"), (dev, "env=dev")] {
+        let (status, _, body) = send(
+            &app,
+            request(
+                "PATCH",
+                &format!("/api/v1/agents/{agent}"),
+                Some(&cookie),
+                Some(json!({"labels": [label]})),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
 
     let draft = json!({
         "name": "templated",

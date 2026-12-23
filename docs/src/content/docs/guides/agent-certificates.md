@@ -89,7 +89,7 @@ To merge the records:
 2. Select "Replace the old record". On the page, the button is in the banner. The dialog shows the last contact of both records.
 3. Select "Replace".
 
-The control plane moves the plans, the maintenance host references, the queued jobs and the labels of the old record to the newer record. It then revokes the old record and cancels its running jobs, as for a revoke. The audit log gets the actions `agent_replace` and `agent_revoke`. The screen shows "The old record is replaced" and the number of plans that moved.
+The control plane moves the plans, the maintenance host references, the queued jobs and the labels of the old record to the newer record. When both records have a label with the same key, the newer record keeps its value. The control plane then revokes the old record and cancels its running jobs, as for a revoke. The audit log gets the actions `agent_replace` and `agent_revoke`. The screen shows "The old record is replaced" and the number of plans that moved.
 
 The control plane replaces a record only when all these rules are true:
 
