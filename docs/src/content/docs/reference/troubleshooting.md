@@ -9,6 +9,7 @@ Find the symptom in the tables below. The column "Action" tells what to do first
 
 | Symptom | Cause | Action |
 |---|---|---|
+| `install.sh` stops with `cosign did not confirm the signature` | The network failed during the check, or the file is not from the release. The lines of `cosign` above the message give the cause. | After a network error, run the script again. After any other error, do not use the release. See [Verify a release](/restichub/operations/verify-a-release/). |
 | `docker compose ps cp` does not show `(healthy)` | The control plane did not start. | Read `docker compose logs cp`. The last error line names the cause. |
 | The control plane stops with an error about the key file | Another user than uid 10001 owns `/etc/restichub/secrets/restichub_kek`, or others can read it. A server that was installed with `git clone` keeps the file in `/opt/restichub/deploy/reference/secrets`. | Run `sudo chown 10001:10001 /etc/restichub/secrets/restichub_kek` and `sudo chmod 400 /etc/restichub/secrets/restichub_kek`. See [The environment file](/restichub/getting-started/install-control-plane/#the-environment-file). |
 | The browser shows a certificate error | Caddy did not get a certificate. A firewall blocks port 80 or 443, or the DNS record points to another address. | Open the ports and correct the DNS record. Read `docker compose logs caddy`. |

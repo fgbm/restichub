@@ -249,7 +249,7 @@ expect_refusal bad-cosign 'SHA-256 of the cosign download' RESTICHUB_TEST_COSIGN
 
 step "A changed release archive stops the run"
 args=(--version 0.0.3-smoke.3 --domain localhost --email admin@example.com --kek-saved)
-expect_refusal tampered 'the signature of restichub-deploy-0.0.3-smoke.3.tar.gz is not valid'
+expect_refusal tampered 'cosign did not confirm the signature of restichub-deploy-0.0.3-smoke.3.tar.gz'
 
 step "The install refuses a server with the database volume or with a KEK and no environment file"
 args=(--version 0.0.1-smoke.1 --domain localhost --email admin@example.com --kek-saved)
@@ -350,11 +350,21 @@ step "Upgrade to 0.0.2-smoke.2 into an existing backup parent"
 backups=$work/backups
 mkdir -m 0755 "$backups"
 args=(--upgrade --version 0.0.2-smoke.2 --backup-dir "$backups")
+# The registry is down from the first change on: the images are on the server at that time.
+mkdir "$work/shim"
+cat >"$work/shim/docker" <<EOF
+#!/bin/sh
+case " \$* " in
+  *' pull '*) if [ -e "$config/INSTALL-FAILED" ]; then echo 'smoke: no registry after the change started' >&2; exit 1; fi ;;
+esac
+exec $(command -v docker) "\$@"
+EOF
+chmod 0755 "$work/shim/docker"
 # A shell variable must not win over the environment file, and a client request with
 # setup_token in its URI must not stop the upgrade.
 traffic &
 traffic_pid=$!
-if ! run "$work/upgrade.log" RESTICHUB_IMAGE="$IMAGE_A" POSTGRES_PASSWORD=not-the-password; then
+if ! run "$work/upgrade.log" PATH="$work/shim:$PATH" RESTICHUB_IMAGE="$IMAGE_A" POSTGRES_PASSWORD=not-the-password; then
   cat "$work/upgrade.log"
   fail "the upgrade failed"
 fi

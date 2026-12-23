@@ -44,7 +44,7 @@ The script does these steps:
 5. It compares the KEK file that the running control plane uses with `/etc/restichub/secrets/restichub_kek`. It compares only the SHA-256 values.
 6. It makes the new directory `/var/backups/restichub/<time>` with the mode `700`. The option `--backup-dir` sets another parent directory. The parent must be an absolute path outside `/opt/restichub` and `/etc/restichub`. The script does not change the mode of a parent directory that exists.
 7. It checks the free space. The backup directory and the Docker data directory must each have two times the size of the database. If the two directories are on one file system, it must have four times the size. The Docker data directory also needs 1 GiB for the images.
-8. It verifies the image of the new release. Then it pulls the images of the new release. If a pull fails, the old stack continues to run.
+8. It verifies the image of the new release. Then it pulls the images of the new release. If a pull fails, the old stack continues to run. The later steps pull no image.
 9. It copies the environment file and the old release files to the backup directory. It makes a database dump there and reads all the data of the dump with `pg_restore -f /dev/null`.
 10. It writes the file `/etc/restichub/INSTALL-FAILED` and the commands that go back to the file `ROLLBACK.txt` in the backup directory. Then it replaces the files in `/opt/restichub` and sets the new image in `RESTICHUB_IMAGE`.
 11. It starts a new PostgreSQL container alone. It compares the volume, the system identifier, the schema version and the number of users with the recorded values. If they differ, it stops the new stack before a migration runs.

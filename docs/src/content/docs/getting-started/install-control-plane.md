@@ -66,7 +66,7 @@ The script does these steps:
 4. It downloads the archive `restichub-deploy-<version>.tar.gz` and verifies its signature. The signature must come from the release workflow at the tag of the version.
 5. It reads the image reference from the archive and verifies the signature of the image with the same identity.
 6. It writes the environment file and the KEK to `/etc/restichub`, and the release files to `/opt/restichub`.
-7. It starts the stack, waits until the control plane is healthy, and compares the running image with the verified image.
+7. It pulls the images and starts the stack. Then it waits until the control plane is healthy, and compares the running image with the verified image.
 
 If a check fails, the script stops before it changes the server. No option of the script skips a check. If the installation fails after the script wrote files, the script prints the commands that remove only the files and the volumes of this run.
 
